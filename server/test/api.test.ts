@@ -314,6 +314,15 @@ describe("auth", () => {
     await call("PATCH", "/api/v1/users/sam", admin, { disabled: true });
     expect((await call("GET", "/api/v1/me", collab)).status).toBe(401);
   });
+
+  test("environment names can't be used as usernames", async () => {
+    for (const username of ["production", "Staging", "dev.", "ME"]) {
+      const r = await call("POST", "/api/v1/users", admin, { username, password: "collab-password-1" });
+      expect(r.status).toBe(400);
+      expect(r.text).toContain("reserved");
+    }
+    expect((await call("POST", "/api/v1/users", admin, { username: "prod-ops", password: "collab-password-1" })).status).toBe(201);
+  });
 });
 
 async function session(username: string, password: string) {

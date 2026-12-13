@@ -12,7 +12,7 @@ Errors come back as `{"error": "…"}` with a 4xx status. A conflict, status 409
 ```sh
 curl -s https://envslot.example.com/api/v1/login \
   -H 'content-type: application/json' \
-  -d '{"username": "me", "password": "…", "name": "my-script"}'
+  -d '{"username": "sam", "password": "…", "name": "my-script"}'
 ```
 
 The response contains a `token` and the `user`. The CLI's browser login uses two further unauthenticated endpoints instead: `POST /device/start` returns a `device_code` and a `user_code`, and the CLI then calls `POST /device/poll` with the `device_code` every couple of seconds until someone approves the `user_code` at `/device` in the web UI. The `name` is optional and shows up in the token list. `POST /logout` revokes the token used to call it, `GET /me` describes the current user, and `GET /health` returns `{"ok": true, "features": [...]}` without authentication. `features` lists optional capabilities, such as `"mcp"` for MCP servers files and `"personal-envs"` for personal environments.

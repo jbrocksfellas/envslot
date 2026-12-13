@@ -21,7 +21,7 @@ The committed `envslot.toml` leaves `env` unset. When no environment is set anyw
 Created your own environment "sam" in acme/web. Only you (and server admins) can see it.
 ```
 
-The name comes from your username, lowercased, with anything other than letters and digits turned into `-`. You can also write `env = "@me"` or pass `-e @me` to mean the same thing.
+The name comes from your username, lowercased, with anything other than letters and digits turned into `-`. Usernames that would clash with common shared environment names, such as `production`, `staging` or `dev`, are refused when the account is created. You can also write `env = "@me"` or pass `-e @me` to mean the same thing.
 
 Your personal environment belongs to you: you have the `admin` role on it, whatever your role on the project. Project admins can't see it. If you lose access to the project, you lose access to it too.
 

@@ -145,6 +145,22 @@ const notFound = (what: string) => new AppError(404, `${what} not found`);
 const forbidden = (msg = "permission denied") => new AppError(403, msg);
 export const personalSlug = (username: string) =>
   username.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/, "") || "me";
+export const RESERVED_USERNAMES = new Set([
+  "development",
+  "dev",
+  "staging",
+  "stage",
+  "production",
+  "prod",
+  "test",
+  "testing",
+  "qa",
+  "preview",
+  "local",
+  "ci",
+  "default",
+  "me",
+]);
 
 export const projectPath = (p: Pick<Project, "group_slug" | "slug">) => (p.group_slug ? `${p.group_slug}/${p.slug}` : p.slug);
 
@@ -196,6 +212,9 @@ export class Core {
 
   private async insertUser(username: string, password: string, isAdmin: boolean): Promise<User> {
     if (!USERNAME_RE.test(username)) throw bad("invalid username (letters, digits, . _ -)");
+    if (RESERVED_USERNAMES.has(personalSlug(username))) {
+      throw bad(`"${username}" is reserved for shared environments; pick another username`);
+    }
     if (password.length < 10) throw bad("password must be at least 10 characters");
     if (await this.db.first("SELECT id FROM users WHERE username = ?", username)) throw new AppError(409, "username taken");
     const hash = await hashPassword(password, this.opts.pbkdf2Iterations);
