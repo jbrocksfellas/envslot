@@ -44,6 +44,7 @@ func TestScanGitRepo(t *testing.T) {
 	write(t, root, "empty.env", "")
 	write(t, root, "big.env", strings.Repeat("x", MaxBytes+1))
 	write(t, root, "config/prod.tfvars", "tracked secret")
+	write(t, root, "deploy/staging.tfvars", "untracked secret")
 	write(t, root, "README.md", "x")
 	run("add", "config/prod.tfvars", "README.md", ".gitignore")
 
@@ -57,15 +58,15 @@ func TestScanGitRepo(t *testing.T) {
 		by[c.Path] = c
 		paths = append(paths, c.Path)
 	}
-	want := []string{".codex/config.toml", ".env", ".env.local", ".mcp.json", "apps/api/.env", "config/prod.tfvars", "secrets/service.pem", "notes.txt"}
+	want := []string{".codex/config.toml", ".env", ".env.local", ".mcp.json", "apps/api/.env", "deploy/staging.tfvars", "secrets/service.pem", "notes.txt"}
 	if strings.Join(paths, ",") != strings.Join(want, ",") {
 		t.Fatalf("paths = %v\nwant    %v", paths, want)
 	}
 	if !by[".env"].Secret || by[".env"].Exposed || by["notes.txt"].Secret {
 		t.Errorf("flags wrong: %+v %+v", by[".env"], by["notes.txt"])
 	}
-	if !by["config/prod.tfvars"].Exposed {
-		t.Error("tracked secret should be flagged as exposed")
+	if !by["deploy/staging.tfvars"].Exposed {
+		t.Error("untracked, unignored secret should be flagged as exposed")
 	}
 	if by[".mcp.json"].MCP != "claude" || by[".codex/config.toml"].MCP != "codex" {
 		t.Errorf("mcp formats: %+v %+v", by[".mcp.json"], by[".codex/config.toml"])

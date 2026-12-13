@@ -20,7 +20,7 @@ type Candidate struct {
 	Size int64
 	// Secret means the name looks like it holds secrets, so it's suggested by default.
 	Secret bool
-	// Exposed means git doesn't ignore it, so it may already be committed or about to be.
+	// Exposed means git neither ignores nor tracks it yet, so it would be committed with the next `git add`.
 	Exposed bool
 	// MCP is the format of an MCP config file, if it is one.
 	MCP string
@@ -71,7 +71,8 @@ func skipFile(p string) bool {
 }
 
 // Scan lists files under root worth syncing: everything git ignores (minus build output, caches and noise),
-// plus secret-looking files git doesn't ignore, which are flagged as exposed. Outside git, only secret-looking files.
+// plus secret-looking files git neither ignores nor tracks, flagged as exposed. Files git tracks are left out:
+// they're already shared through git. Outside git, only secret-looking files.
 func Scan(root string) ([]Candidate, error) {
 	found := map[string]*Candidate{}
 	add := func(rel string, exposed bool) {
@@ -111,11 +112,11 @@ func Scan(root string) ([]Candidate, error) {
 			add(p, false)
 		}
 	}
-	visible, err := git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	untracked, err := git(root, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range visible {
+	for _, p := range untracked {
 		if !junk(path.Dir(p)) {
 			add(p, true)
 		}
