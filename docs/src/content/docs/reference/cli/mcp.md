@@ -12,6 +12,11 @@ MCP servers are kept in envslot once, in a format no tool uses directly. `envslo
 into every path listed under [mcp.targets] in envslot.toml, in that tool's format.
 Formats: claude, codex, antigravity, opencode.
 
+Run on its own in a terminal, it lists Claude, Codex, Antigravity and OpenCode with the tools that already have a
+config ticked. Tick a tool to write the same servers into its config, untick one to stop updating it (the file stays).
+Antigravity uses an mcp_config.json found in the repo, or .agents/mcp_config.json.
+If envslot has no servers yet, it uploads them from the configs you already have first.
+
 | Subcommand | Description |
 |---|---|
 | [`import`](#envslot-mcp-import) | Upload the MCP servers from a tool's config file |

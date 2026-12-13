@@ -152,6 +152,13 @@ OUT=$(printf '2\n0\n1\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "re-
 OUT=$(ENVSLOT_PROMPT=never as owner init 2>&1 || true); [[ $OUT == *"already exists"* ]] && pass "re-running init without a terminal changes nothing"
 OUT=$(cd "$WORK" && as owner push 2>&1 || true); [[ $OUT == *"envslot init"* ]] && pass "push without envslot.toml points to init"
 ! grep -q '^env' envslot.toml && grep -q 'env = "development"' envslot.local.toml && pass "init left env unset for the team and kept development for the owner"
+# tools: Claude (synced), Codex, Antigravity, OpenCode; tick Codex and Antigravity, save
+OUT=$(printf '2\n3\n0\n\n' | ENVSLOT_PROMPT=plain as owner mcp 2>&1) || fail "envslot mcp: $OUT"
+grep -q '^\[mcp_servers.fs\]' .codex/config.toml && grep -q '"fs"' .agents/mcp_config.json \
+  && grep -q '".codex/config.toml" = "codex"' envslot.toml && grep -q '/.agents/mcp_config.json' .gitignore \
+  && pass "envslot mcp copies the servers into the tools you tick" || fail "envslot mcp: $OUT"
+OUT=$(printf '2\n0\n\n' | ENVSLOT_PROMPT=plain as owner mcp 2>&1) || fail "envslot mcp untick: $OUT"
+! grep -q codex envslot.toml && [[ -f .codex/config.toml ]] && pass "unticking a tool stops updating its config but keeps the file" || fail "untick: $OUT"
 
 echo "personal environments"
 for u in newbie fresh; do

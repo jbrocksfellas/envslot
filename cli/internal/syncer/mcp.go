@@ -156,3 +156,13 @@ func (s *Syncer) MarkImported(t config.Target, version int, have mcp.Servers) er
 	s.record(m, version, Hash(have.Marshal()))
 	return s.State.Save()
 }
+
+// PullMCP writes only the [mcp] targets, leaving the plain files alone.
+func (s *Syncer) PullMCP(force bool) ([]Result, error) {
+	r, err := s.Client.Pull(s.Project, s.Env)
+	if err != nil {
+		return nil, err
+	}
+	results := s.pullMCP(r.Files, force, false)
+	return results, s.State.Save()
+}

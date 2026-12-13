@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
 	"envslot/internal/client"
 	"envslot/internal/config"
 	"envslot/internal/mcp"
+	"envslot/internal/scan"
 	"envslot/internal/syncer"
 )
 
@@ -20,10 +22,226 @@ func mcpCmd() *cobra.Command {
 		Short: "Work with MCP servers stored in envslot",
 		Long: `MCP servers are kept in envslot once, in a format no tool uses directly. ` + "`envslot pull`" + ` writes them
 into every path listed under [mcp.targets] in envslot.toml, in that tool's format.
-Formats: ` + strings.Join(mcp.FormatNames(), ", ") + `.`,
+Formats: ` + strings.Join(mcp.FormatNames(), ", ") + `.
+
+Run on its own in a terminal, it lists Claude, Codex, Antigravity and OpenCode with the tools that already have a
+config ticked. Tick a tool to write the same servers into its config, untick one to stop updating it (the file stays).
+Antigravity uses an mcp_config.json found in the repo, or .agents/mcp_config.json.
+If envslot has no servers yet, it uploads them from the configs you already have first.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !interactive() {
+				return cmd.Help()
+			}
+			return pickMCPTools()
+		},
 	}
 	cmd.AddCommand(mcpImportCmd())
 	return cmd
+}
+
+var defaultMCPPaths = map[string]string{
+	"claude":      ".mcp.json",
+	"codex":       ".codex/config.toml",
+	"antigravity": ".agents/mcp_config.json",
+	"opencode":    "opencode.json",
+}
+
+type mcpChoice struct {
+	path, format string
+	synced       bool
+	exists       bool
+}
+
+// mcpChoices lists each synced target, plus one suggested path for every format that has none.
+func mcpChoices(repo *config.Repo) []mcpChoice {
+	exists := func(p string) bool { return mcpFileExists(repo, p) }
+	found := map[string]string{}
+	if cands, err := scan.Scan(repo.Root); err == nil {
+		for _, c := range cands {
+			if c.MCP != "" && found[c.MCP] == "" {
+				found[c.MCP] = c.Path
+			}
+		}
+	}
+	var out []mcpChoice
+	for _, f := range mcp.FormatNames() {
+		have := false
+		for _, t := range repo.Targets() {
+			if t.Format.Name == f {
+				out = append(out, mcpChoice{path: t.Path, format: f, synced: true, exists: exists(t.Path)})
+				have = true
+			}
+		}
+		if have {
+			continue
+		}
+		p := defaultMCPPaths[f]
+		if !exists(p) && found[f] != "" {
+			p = found[f]
+		}
+		out = append(out, mcpChoice{path: p, format: f, exists: exists(p)})
+	}
+	return out
+}
+
+func pickMCPTools() error {
+	c, err := load(true, true, true)
+	if err != nil {
+		return err
+	}
+	if !serverFeatures(c.client)["mcp"] {
+		return fmt.Errorf("%s doesn't support the MCP servers type yet; update the server first", c.server)
+	}
+	repo := c.repo
+	name := "mcp"
+	if repo.MCP != nil {
+		name = repo.MCP.File
+	}
+	current, base, err := remoteServers(c, name)
+	if err != nil {
+		return err
+	}
+	if len(current) > 0 {
+		fmt.Fprintf(os.Stderr, "MCP servers in %s:%s: %s (%d)\n", c.project, c.env, strings.Join(current.Names(), ", "), len(current))
+	} else {
+		fmt.Fprintf(os.Stderr, "No MCP servers in %s:%s yet.\n", c.project, c.env)
+	}
+
+	choices := mcpChoices(repo)
+	width := 0
+	for _, ch := range choices {
+		width = max(width, len(ch.path))
+	}
+	var opts []huh.Option[string]
+	for _, ch := range choices {
+		f, _ := mcp.Lookup(ch.format)
+		state := "new"
+		switch {
+		case ch.synced:
+			state = "synced"
+		case ch.exists:
+			state = "exists"
+		}
+		label := fmt.Sprintf("%-12s %-*s  %s", f.Label, width, ch.path, state)
+		opts = append(opts, huh.NewOption(label, ch.path).Selected(ch.synced || ch.exists))
+	}
+	var picked []string
+	if err := ask(huh.NewMultiSelect[string]().
+		Title("Which tools should get these servers?").
+		Description("Ticked: tools with a config already. Space toggles, enter confirms.").
+		Options(opts...).
+		Value(&picked)); err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, p := range picked {
+		want[p] = true
+	}
+
+	var added []mcpChoice
+	var removed []string
+	for _, ch := range choices {
+		switch {
+		case want[ch.path] && !ch.synced:
+			added = append(added, ch)
+		case !want[ch.path] && ch.synced:
+			removed = append(removed, ch.path)
+		}
+	}
+	if len(added) == 0 && len(removed) == 0 {
+		fmt.Println("No changes.")
+		return nil
+	}
+
+	fmt.Fprintln(os.Stderr)
+	for _, ch := range added {
+		f, _ := mcp.Lookup(ch.format)
+		if ch.exists {
+			fmt.Fprintf(os.Stderr, "  + %s: keep %s up to date (its servers are added to envslot)\n", f.Label, ch.path)
+		} else {
+			fmt.Fprintf(os.Stderr, "  + %s: write %s\n", f.Label, ch.path)
+		}
+	}
+	for _, p := range removed {
+		fmt.Fprintf(os.Stderr, "  - stop updating %s (the file stays)\n", p)
+	}
+	ok, err := confirm("Save this?", true)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errCancelled
+	}
+
+	for _, p := range removed {
+		repo.Remove(p)
+	}
+	var addedPaths []string
+	for _, ch := range added {
+		if _, plain := repo.Files[ch.path]; plain {
+			delete(repo.Files, ch.path)
+			fmt.Fprintf(os.Stderr, "%s was synced as a plain file; it now gets the MCP servers instead.\n", ch.path)
+		}
+		if repo.MCP == nil {
+			repo.MCP = &config.MCP{File: name, Targets: map[string]string{}}
+		}
+		repo.MCP.Targets[ch.path] = ch.format
+		addedPaths = append(addedPaths, ch.path)
+	}
+	if err := saveChecked(repo); err != nil {
+		return err
+	}
+	if err := gitignoreFor(repo, addedPaths); err != nil {
+		return err
+	}
+	if repo.MCP == nil {
+		fmt.Printf("Updated %s: no tools get MCP servers now.\n", config.RepoFile)
+		return nil
+	}
+
+	c, err = load(true, true, true)
+	if err != nil {
+		return err
+	}
+	// Servers in configs that are new to envslot are merged in first, so writing the other formats loses nothing.
+	for _, t := range c.repo.Targets() {
+		isNew := false
+		for _, ch := range added {
+			isNew = isNew || ch.path == t.Path
+		}
+		if (isNew || base == 0) && mcpFileExists(c.repo, t.Path) {
+			if err := importMCP(c, c.repo.Abs(config.Mapping{Path: t.Path}), t.Format, &t, name, false, "import "+t.Path); err != nil {
+				return fmt.Errorf("%s: %w", t.Path, err)
+			}
+		}
+	}
+	s, err := newSyncer(c)
+	if err != nil {
+		return err
+	}
+	results, err := s.PullMCP(false)
+	if err != nil && results == nil {
+		return err
+	}
+	if perr := printResults(results); perr != nil {
+		return perr
+	}
+	if err != nil {
+		return err
+	}
+	for _, r := range results {
+		if r.Action == syncer.Missing {
+			fmt.Println("Add servers in the web UI, then run `envslot pull`.")
+			break
+		}
+	}
+	return nil
+}
+
+func mcpFileExists(repo *config.Repo, p string) bool {
+	_, err := os.Stat(filepath.Join(repo.Root, filepath.FromSlash(p)))
+	return err == nil
 }
 
 func mcpImportCmd() *cobra.Command {

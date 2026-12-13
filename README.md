@@ -117,6 +117,7 @@ env = "development"
 | `envslot init` (again) | Tick or untick files to start or stop syncing them. |
 | `envslot status` | Per file: in sync / local changes / remote changed / conflict, plus a hint when secret-looking files aren't synced. |
 | `envslot ls`, `cat <name>`, `history <name>` | Inspect what's stored. |
+| `envslot mcp` | Pick which tools (Claude, Codex, Antigravity, OpenCode) get the project's MCP servers; ticking one writes its config. |
 | `envslot mcp import <path> [--replace]` | Upload the MCP servers from a Claude, Codex, Antigravity or OpenCode config. |
 
 **MCP servers:** add an `[mcp]` section to write one MCP servers file into each tool's config on `pull`:
