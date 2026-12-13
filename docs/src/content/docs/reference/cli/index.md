@@ -13,13 +13,14 @@ sidebar:
 | Command | Description |
 |---|---|
 | [`envslot login`](/reference/cli/login/) | Log in to an envslot server and store the token |
-| [`envslot init`](/reference/cli/init/) | Create envslot.toml in the current directory |
+| [`envslot init`](/reference/cli/init/) | Set up envslot.toml: pick a project and the files to sync |
 | [`envslot pull`](/reference/cli/pull/) | Write the files mapped in envslot.toml from the server |
 | [`envslot push`](/reference/cli/push/) | Upload local changes to the server (all mapped files, or the ones given) |
 | [`envslot status`](/reference/cli/status/) | Compare local files with the server |
 | [`envslot ls`](/reference/cli/ls/) | List files stored in an environment |
 | [`envslot cat`](/reference/cli/cat/) | Print a stored file to stdout |
 | [`envslot history`](/reference/cli/history/) | Show the versions of a stored file |
+| [`envslot mcp`](/reference/cli/mcp/) | Work with MCP servers stored in envslot |
 | [`envslot whoami`](/reference/cli/whoami/) | Show the current user, server, project and environment |
 | [`envslot logout`](/reference/cli/logout/) | Revoke the stored token and forget it |
 | [`envslot group`](/reference/cli/group/) | Manage groups (folders of projects) |

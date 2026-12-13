@@ -23,7 +23,7 @@ A role on a group applies to every project in it, including projects created lat
 envslot grant sam group acme write
 ```
 
-As with project grants, this doesn't reach protected environments. Those still need a grant of their own.
+As with project grants, this doesn't reach protected environments unless the role is `admin`, and it never reaches other people's personal environments. Everyone else needs a grant on the protected environment itself.
 
 ## Delegating a group
 

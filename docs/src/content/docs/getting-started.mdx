@@ -63,45 +63,51 @@ The project's path is now `acme/web`. Next, give it a `development` environment 
 
 ```sh
 envslot env create development -p acme/web
-envslot env create production -p acme/web --protected
+envslot env create production -p acme/web
 ```
 
-We've marked production as protected. That doesn't matter while you're the only user, but it means collaborators will never see it unless you add them to it directly. We'll come back to that in [Working with collaborators](/guides/collaborators/).
+New environments are protected. That doesn't matter while you're the only user, but it means collaborators won't see them unless you grant them access directly. Instead, each collaborator works in a [personal environment](/guides/personal-environments/) of their own. We'll come back to that in [Working with collaborators](/guides/collaborators/).
 
 ## Connecting a repo
 
-Pick any project on your machine, or make a throwaway directory, and add a couple of files to it:
+Pick any project on your machine, or make a throwaway git repo, and add a couple of files that git ignores:
 
 ```sh
-mkdir -p ~/tmp/web && cd ~/tmp/web
+mkdir -p ~/tmp/web/apps/api && cd ~/tmp/web && git init
+echo ".env" > .gitignore
 echo "DATABASE_URL=postgres://localhost/web" > .env
-echo '{ "mcpServers": {} }' > .mcp.json
+echo "STRIPE_KEY=sk_test_123" > apps/api/.env
 ```
 
-Now tell envslot where these files belong:
+Now run `envslot init` and answer its questions:
 
 ```sh
-envslot init --project acme/web --env development \
-  --file .env=root.env \
-  --file .mcp.json=mcp.json
+envslot init
 ```
 
-This writes an `envslot.toml` and adds the two files to `.gitignore`. Each line under `[files]` maps a path in the repo to a file name in envslot:
+1. **Project.** Pick `acme/web`. For a repo with a git remote, init suggests a project named after it, like `owner/repo`, and offers to create it.
+2. **Environment.** Pick `development`. You can also pick your own personal environment, or create a shared one.
+3. **Files.** init lists the files git ignores, plus any secret-looking file git doesn't ignore, which it marks with a warning. Files that look like secrets, such as `.env*`, keys and MCP configs, start ticked. Build output, caches, logs and large files are left out. Keep both `.env` files ticked.
+4. **Check.** init shows where each file will go. You can rename the files in envslot here, or just save.
+
+This writes an `envslot.toml` and makes sure git ignores the files. Each line under `[files]` maps a path in the repo to a file name in envslot:
 
 ```toml title="envslot.toml"
+server = "http://localhost:8080"
 project = "acme/web"
-env = "development"
 
 [files]
-".env" = "root.env"
-".mcp.json" = "mcp.json"
+".env" = ".env"
+"apps/api/.env" = "apps/api/.env"
 ```
 
-`envslot.toml` doesn't contain any secrets, so commit it alongside your code.
+`envslot.toml` doesn't name an environment, so everyone who pulls gets their own personal one. Your choice of `development` goes in `envslot.local.toml`, which applies only to you and is ignored by git. `envslot.toml` doesn't contain any secrets, so commit it alongside your code. To change which files are synced later, run `envslot init` again. The same list opens with the synced files ticked: tick a file to start syncing it, untick one to stop. That only changes `envslot.toml`; your local files and the copies in envslot stay.
+
+In scripts, or to skip the questions, pass the mappings as flags instead: `envslot init --project acme/web --env development --file .env=root.env`.
 
 ## Pushing your files
 
-Upload the two files:
+init ends by offering to push the files. If you said no, upload them now:
 
 ```sh
 envslot push -m "first upload"
@@ -111,9 +117,9 @@ You should see both files go up as version 1:
 
 ```
 Pushing to acme/web:development on http://localhost:8080
-PATH       FILE      RESULT
-.env       root.env  pushed  v1
-.mcp.json  mcp.json  pushed  v1
+PATH           FILE           RESULT
+.env           .env           pushed  v1
+apps/api/.env  apps/api/.env  pushed  v1
 ```
 
 If you open the project in the web UI, you'll find both files under the `development` environment, along with their history.
@@ -123,15 +129,15 @@ If you open the project in the web UI, you'll find both files under the `develop
 To see the other half, delete the local files and pull them back:
 
 ```sh
-rm .env .mcp.json
+rm .env apps/api/.env
 envslot pull
 ```
 
 ```
 Pulling acme/web:development from http://localhost:8080
-PATH       FILE      RESULT
-.env       root.env  wrote   v1
-.mcp.json  mcp.json  wrote   v1
+PATH           FILE           RESULT
+.env           .env           wrote   v1
+apps/api/.env  apps/api/.env  wrote   v1
 ```
 
 This is what a new laptop or a fresh VM does: clone the repo, run `envslot login` once, and then `envslot pull`.
@@ -148,16 +154,20 @@ envslot status
 ```
 acme/web:development on http://localhost:8080
 
-PATH       FILE      REMOTE  STATUS
-.env       root.env  v1      local changes → push
-.mcp.json  mcp.json  v1      in sync
+PATH           FILE           REMOTE  STATUS
+.env           .env           v1      local changes → push
+apps/api/.env  apps/api/.env  v1      in sync
 ```
 
-Run `envslot push` again and `root.env` becomes version 2. If someone else had pushed a newer version in the meantime, envslot would refuse rather than overwrite their change. [How it works](/how-it-works/#versions-and-conflicts) explains how that's tracked.
+Run `envslot push` again and `.env` becomes version 2. If someone else had pushed a newer version in the meantime, envslot would refuse rather than overwrite their change. [How it works](/how-it-works/#versions-and-conflicts) explains how that's tracked.
+
+`status` also tells you when a file that looks like a secret, such as a new `.env.local`, isn't synced yet.
 
 ## Further reading
 
 You now have the basic loop: `init` once per repo, `push` when you change something, and `pull` everywhere else. From here:
+
+- Keep MCP servers for Claude, Codex, Antigravity and OpenCode in one place with [MCP servers](/guides/mcp-servers/).
 
 - Host it properly with [Docker](/guides/docker/) or on [Cloudflare](/guides/cloudflare/).
 - Bring in other people with [Working with collaborators](/guides/collaborators/).

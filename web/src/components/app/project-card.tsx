@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { LockIcon } from "lucide-react"
+import { LockIcon, UserIcon } from "lucide-react"
 import { Link } from "wouter"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/lib/api"
@@ -38,7 +38,11 @@ export function ProjectCard({ project }: { project: Project }) {
             key={e.id}
             className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground"
           >
-            {!!e.protected && <LockIcon className="size-3 text-warning" />}
+            {e.owner ? (
+              <UserIcon className="size-3" />
+            ) : (
+              !!e.protected && <LockIcon className="size-3 text-warning" />
+            )}
             {e.slug}
           </span>
         ))}

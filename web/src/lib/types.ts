@@ -34,12 +34,17 @@ export interface Env {
   slug: string
   name: string
   protected: number
+  owner: string | null
+  mine: boolean
   created_at: number
   role: Role
 }
 
+export type FileKind = "file" | "mcp"
+
 export interface FileEntry {
   name: string
+  kind: FileKind
   version: number
   size: number | null
   updated_at: number
@@ -48,6 +53,7 @@ export interface FileEntry {
 
 export interface FileContent {
   name: string
+  kind: FileKind
   version: number
   current_version: number
   content: string

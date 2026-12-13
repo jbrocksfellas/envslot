@@ -1,10 +1,13 @@
 import type { DB, Stmt } from "./db";
 import { stmt } from "./db";
 import { Keyring, hashPassword, hashToken, newToken, randomBytes, verifyPassword } from "./crypto";
+import { validateMcp } from "./mcp";
 
 export type Role = "read" | "write" | "admin";
 export type Scope = "group" | "project" | "environment";
 export type TokenKind = "session" | "cli" | "machine";
+export type FileKind = "file" | "mcp";
+export const FILE_KINDS: FileKind[] = ["file", "mcp"];
 
 const RANK: Record<Role, number> = { read: 1, write: 2, admin: 3 };
 export const atLeast = (role: Role | null, min: Role) => role !== null && RANK[role] >= RANK[min];
@@ -69,6 +72,7 @@ export interface Environment {
   slug: string;
   name: string;
   protected: number;
+  owner_id: number | null;
   wrapped_key: string;
   created_at: number;
 }
@@ -76,6 +80,7 @@ export interface FileRow {
   id: number;
   environment_id: number;
   name: string;
+  kind: FileKind;
   current_version: number;
   created_at: number;
   updated_at: number;
@@ -138,6 +143,8 @@ export class AppError extends Error {
 const bad = (msg: string) => new AppError(400, msg);
 const notFound = (what: string) => new AppError(404, `${what} not found`);
 const forbidden = (msg = "permission denied") => new AppError(403, msg);
+export const personalSlug = (username: string) =>
+  username.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/, "") || "me";
 
 export const projectPath = (p: Pick<Project, "group_slug" | "slug">) => (p.group_slug ? `${p.group_slug}/${p.slug}` : p.slug);
 
@@ -323,8 +330,13 @@ export class Core {
     }
     if (a.user.is_admin) return "admin";
     const direct = await this.grantOn(a, "environment", e.id);
-    if (e.protected) return direct;
-    return maxRole(direct, await this.roleOnProject(a, p));
+    if (e.owner_id !== null) {
+      if (e.owner_id !== a.user.id) return direct;
+      return (await this.canSeeProject(a, p)) ? "admin" : null;
+    }
+    const projectRole = await this.roleOnProject(a, p);
+    if (e.protected) return maxRole(direct, projectRole === "admin" ? "admin" : null);
+    return maxRole(direct, projectRole);
   }
 
   private async canSeeProject(a: Actor, p: Project): Promise<boolean> {
@@ -606,13 +618,65 @@ export class Core {
   // ---------- environments ----------
 
   async listEnvs(a: Actor, p: Project) {
-    const envs = await this.db.all<Environment>("SELECT * FROM environments WHERE project_id = ? ORDER BY protected, slug", p.id);
-    const out: (Omit<Environment, "wrapped_key"> & { role: Role })[] = [];
+    const envs = await this.db.all<Environment & { owner: string | null }>(
+      `SELECT e.*, u.username AS owner FROM environments e LEFT JOIN users u ON u.id = e.owner_id
+       WHERE e.project_id = ? ORDER BY e.owner_id IS NOT NULL, e.protected, e.slug`,
+      p.id,
+    );
+    const out: (Omit<Environment, "wrapped_key"> & { owner: string | null; mine: boolean; role: Role })[] = [];
     for (const { wrapped_key: _, ...e } of envs) {
       const role = await this.roleOnEnv(a, p, { ...e, wrapped_key: "" });
-      if (role) out.push({ ...e, role });
+      if (role) out.push({ ...e, mine: e.owner_id !== null && e.owner_id === a.user.id, role });
     }
     return out;
+  }
+
+  /** Returns the user's personal environment in a project, creating it (optionally as a copy of another environment) if needed. */
+  async personalEnv(a: Actor, projectRef: string, opts: { user?: string; copyFrom?: string } = {}) {
+    this.requireHuman(a);
+    const p = await this.getProject(a, projectRef);
+    let owner = a.user;
+    if (opts.user && opts.user !== a.user.username) {
+      if (!atLeast(await this.roleOnProject(a, p), "admin")) throw forbidden("project admin required to set up someone else's environment");
+      const u = await this.userByName(opts.user);
+      if (!u) throw notFound(`user "${opts.user}"`);
+      const asOwner: Actor = { user: u, ip: a.ip, token: { ...a.token, kind: "cli", user_id: u.id, environment_id: null, role_cap: null } };
+      if (!u.is_admin && !(await this.canSeeProject(asOwner, p))) {
+        throw bad(`${u.username} has no access to ${projectPath(p)} yet; grant it first: envslot grant ${u.username} project ${projectPath(p)} read`);
+      }
+      owner = u;
+    }
+    const existing = await this.db.first<Environment>("SELECT * FROM environments WHERE project_id = ? AND owner_id = ?", p.id, owner.id);
+    if (existing) {
+      if (opts.copyFrom) throw new AppError(409, `${owner.username} already has an environment in ${projectPath(p)} (${existing.slug})`);
+      return { slug: existing.slug, owner: owner.username, created: false, copied: 0 };
+    }
+    const slug = personalSlug(owner.username);
+    if (await this.db.first("SELECT 1 FROM environments WHERE project_id = ? AND slug = ?", p.id, slug)) {
+      throw new AppError(409, `${projectPath(p)} already has a shared environment named "${slug}"; rename it to give ${owner.username} a personal one`);
+    }
+    const source = opts.copyFrom ? await this.getEnv(a, projectRef, opts.copyFrom, "read") : null;
+    await this.db.run(
+      "INSERT INTO environments (project_id, slug, name, protected, owner_id, wrapped_key, created_at) VALUES (?, ?, ?, 1, ?, ?, ?) ON CONFLICT DO NOTHING",
+      p.id,
+      slug,
+      owner.username,
+      owner.id,
+      await this.keys.newWrappedKey(),
+      this.now(),
+    );
+    const env = await this.db.first<Environment>("SELECT * FROM environments WHERE project_id = ? AND owner_id = ?", p.id, owner.id);
+    if (!env) throw new AppError(409, "environment already exists");
+    await this.audit(a, "env.create", `${projectPath(p)}:${slug}`, `personal for ${owner.username}`);
+    let copied = 0;
+    if (source) {
+      for (const f of await this.listFiles(source.env)) {
+        const content = await this.decryptVersion(source.env, f, f.current_version);
+        await this.putFile(a, projectRef, slug, f.name, content, 0, `copied from ${source.env.slug}`, f.kind);
+        copied++;
+      }
+    }
+    return { slug, owner: owner.username, created: true, copied };
   }
 
   async getEnv(a: Actor, projectRef: string, envSlug: string, min: Role = "read") {
@@ -628,7 +692,6 @@ export class Core {
   async createEnv(a: Actor, projectRef: string, slug: string, name: string, isProtected: boolean) {
     const p = await this.getProject(a, projectRef);
     if (!atLeast(await this.roleOnProject(a, p), "admin")) throw forbidden("project admin required");
-    if (isProtected && !a.user.is_admin) throw forbidden("only admins can create protected environments");
     if (!SLUG_RE.test(slug)) throw bad("invalid environment slug (lowercase letters, digits, -)");
     if (await this.db.first("SELECT 1 FROM environments WHERE project_id = ? AND slug = ?", p.id, slug)) {
       throw new AppError(409, "environment already exists");
@@ -646,8 +709,9 @@ export class Core {
   }
 
   async updateEnv(a: Actor, projectRef: string, slug: string, changes: { name?: string; protected?: boolean }) {
-    this.requireAdmin(a);
-    const { env } = await this.getEnv(a, projectRef, slug, "admin");
+    this.requireHuman(a);
+    const { env, project } = await this.getEnv(a, projectRef, slug, "admin");
+    if (!atLeast(await this.roleOnProject(a, project), "admin")) throw forbidden("project admin required");
     await this.db.run(
       "UPDATE environments SET name = ?, protected = ? WHERE id = ?",
       changes.name || env.name,
@@ -707,7 +771,7 @@ export class Core {
     const v = version ?? f.current_version;
     const content = await this.decryptVersion(env, f, v);
     await this.audit(a, "file.read", `${projectPath(project)}:${env.slug}/${name}`, `v${v}`);
-    return { name, version: v, current_version: f.current_version, content };
+    return { name, kind: f.kind, version: v, current_version: f.current_version, content };
   }
 
   async pull(a: Actor, projectRef: string, envSlug: string) {
@@ -715,7 +779,7 @@ export class Core {
     const files = await this.listFiles(env);
     const out = [];
     for (const f of files) {
-      out.push({ name: f.name, version: f.current_version, content: await this.decryptVersion(env, f, f.current_version) });
+      out.push({ name: f.name, kind: f.kind, version: f.current_version, content: await this.decryptVersion(env, f, f.current_version) });
     }
     await this.audit(a, "env.pull", `${projectPath(project)}:${env.slug}`, `${out.length} files`);
     return { role, files: out };
@@ -729,12 +793,20 @@ export class Core {
     content: Uint8Array<ArrayBuffer>,
     baseVersion: number | null,
     message = "",
+    kind?: FileKind,
   ): Promise<{ version: number; unchanged: boolean }> {
     const { env, project } = await this.getEnv(a, projectRef, envSlug, "write");
     if (!FILE_NAME_RE.test(name)) throw bad("invalid file name (letters, digits, . _ - /, no '..')");
     if (content.length > MAX_FILE_BYTES) throw new AppError(413, `file too large (max ${MAX_FILE_BYTES} bytes)`);
+    if (kind !== undefined && !FILE_KINDS.includes(kind)) throw bad(`kind must be one of ${FILE_KINDS.join(", ")}`);
 
     let f = await this.fileByName(env, name);
+    if (f && kind && f.kind !== kind) throw bad(`"${name}" is a ${f.kind === "mcp" ? "MCP servers" : "plain"} file; its type can't be changed`);
+    const effective = f?.kind ?? kind ?? "file";
+    if (effective === "mcp") {
+      const err = validateMcp(content);
+      if (err) throw bad(err);
+    }
     const conflict = (current: number) =>
       new AppError(409, `"${name}" changed on the server (now v${current}, you based your change on v${baseVersion})`, {
         current_version: current,
@@ -744,9 +816,10 @@ export class Core {
       if (baseVersion !== null && baseVersion !== 0) throw conflict(0);
       const now = this.now();
       await this.db.run(
-        "INSERT INTO files (environment_id, name, current_version, created_at, updated_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT DO NOTHING",
+        "INSERT INTO files (environment_id, name, kind, current_version, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT DO NOTHING",
         env.id,
         name,
+        effective,
         now,
         now,
       );

@@ -46,10 +46,9 @@ wait $LOGIN_PID && as browser whoami | grep -q "user:    owner" && pass "browser
 echo "structure"
 as owner group create acme --name "Acme Corp" >/dev/null
 as owner project create web --group acme >/dev/null
-as owner env create development -p acme/web >/dev/null
-as owner env create production -p acme/web --protected >/dev/null
-as owner env create sam -p acme/web >/dev/null
-[[ $(as owner project ls | grep -c acme/web) == 1 ]] && pass "group, project and 3 environments created"
+as owner env create development -p acme/web --open >/dev/null
+as owner env create production -p acme/web >/dev/null
+[[ $(as owner project ls | grep -c acme/web) == 1 ]] && pass "group, project and 2 environments created"
 
 printf 'collab-password-1\n' | as owner user create sam >/dev/null
 as owner grant sam project acme/web write >/dev/null
@@ -83,7 +82,7 @@ as owner pull --force >/dev/null && [[ $(cat .env) == "A=2" ]] && pass "pull --f
 [[ $(as owner history root.env | grep -c '^v') == 2 ]] && pass "history has 2 versions"
 
 echo "personal env via envslot.local.toml"
-cd "$REPO_B"; echo 'env = "sam"' > envslot.local.toml
+cd "$REPO_B"; echo 'env = "@me"' > envslot.local.toml
 echo "MINE=1" > .env; as sam push .env >/dev/null
 [[ $(as sam cat root.env) == "MINE=1" && $(as owner cat root.env -e development) == "A=2" ]] && pass "personal env isolated from development"
 
@@ -99,6 +98,77 @@ OUT=$(env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN ENVSLOT_STATE_DIR="$WORK/s
 [[ $OUT == *"read-only access"* ]] && pass "read-only push explains why before checking versions" || fail "read-only push: $OUT"
 as owner token revoke vm1 >/dev/null && pass "token revoked by name"
 expect_fail env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN "$BIN" pull -e production && pass "revoked token rejected"
+
+echo "mcp servers"
+REPO_M="$WORK/repo-mcp"; mkdir -p "$REPO_M/.codex"; cd "$REPO_M"
+cat > .mcp.json <<'JSON'
+{"mcpServers": {"browser": {"command": "npx", "args": ["-y", "@playwright/mcp"], "env": {"TOKEN": "secret-1"}}}}
+JSON
+printf 'model = "o5"\n' > .codex/config.toml
+as owner init -p acme/web -e development --mcp .mcp.json=claude --mcp .codex/config.toml=codex \
+  --mcp opencode.json=opencode --mcp .agents/plugins/b/mcp_config.json=antigravity >/dev/null
+grep -q '"opencode.json" = "opencode"' envslot.toml && pass "init wrote [mcp.targets]"
+as owner mcp import .mcp.json | grep -q "added browser" && pass "imported servers from .mcp.json"
+as owner ls | grep -E '^mcp +mcp' >/dev/null && pass "ls shows the mcp type"
+as owner pull >/dev/null
+grep -q 'model = "o5"' .codex/config.toml && grep -q '^\[mcp_servers.browser\]' .codex/config.toml && pass "codex config merged, other settings kept"
+grep -q '"type": "local"' opencode.json && grep -q 'secret-1' .agents/plugins/b/mcp_config.json && pass "opencode and antigravity files written"
+OUT=$(as owner status); [[ $(grep -c "in sync" <<<"$OUT") == 4 ]] && pass "all 4 targets in sync" || fail "status: $OUT"
+OUT=$(as owner push .mcp.json 2>&1 || true)
+[[ $OUT == *"mcp import"* ]] && pass "push refuses generated MCP files" || fail "push .mcp.json: $OUT"
+cat > .mcp.json <<'JSON'
+{"mcpServers": {"browser": {"command": "npx", "args": ["-y", "@playwright/mcp"], "env": {"TOKEN": "secret-1"}}, "docs": {"type": "http", "url": "https://example.com/mcp"}}}
+JSON
+as owner status | grep -q "local edits" && pass "status notices local MCP edits"
+expect_fail as owner pull && pass "pull won't overwrite local MCP edits"
+as owner mcp import .mcp.json | grep -q "added docs" && as owner pull >/dev/null
+grep -q '^\[mcp_servers.docs\]' .codex/config.toml && grep -q '"type": "remote"' opencode.json && pass "imported edit reaches every format"
+echo '{"mcpServers": {"docs": {"type": "http", "url": "https://example.com/mcp"}}}' > "$WORK/only-docs.json"
+as owner mcp import "$WORK/only-docs.json" --format claude --replace | grep -q "removed browser" && as owner pull >/dev/null
+! grep -q browser .codex/config.toml && ! grep -q browser .mcp.json && pass "--replace removes servers everywhere"
+[[ $(as owner history mcp | grep -c '^v') == 3 ]] && pass "mcp file has 3 versions"
+
+echo "guided setup"
+REPO_C="$WORK/repo-guided"; mkdir -p "$REPO_C/apps/api" "$REPO_C/node_modules/x"; cd "$REPO_C"
+git init -q && git remote add origin git@github.com:Acme-Labs/Shop.App.git
+printf '.env*\n!.env.example\nnode_modules/\nnotes.txt\n.mcp.json\n' > .gitignore
+echo "A=1" > .env; echo "B=1" > apps/api/.env.local; echo "A=" > .env.example; echo "x" > notes.txt; echo "X=1" > node_modules/x/.env
+echo '{"mcpServers": {"fs": {"command": "npx", "args": ["fs"]}}}' > .mcp.json
+# answers: create a new project, its name (default from the git remote), confirm, create a shared env, its name, keep ticked files, save, push
+OUT=$(printf '\n\n\n\n\n0\n1\n\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "guided init: $OUT"
+grep -q 'project = "acme-labs/shop-app"' envslot.toml && grep -q '"apps/api/.env.local" = "apps/api/.env.local"' envslot.toml \
+  && grep -q '".mcp.json" = "claude"' envslot.toml && ! grep -q notes envslot.toml && ! grep -q node_modules envslot.toml \
+  && pass "init named the project after the git remote and pre-picked the secret files" || fail "envslot.toml: $(cat envslot.toml)"
+[[ $OUT == *"Created project acme-labs/shop-app"* && $OUT == *"Created environment development"* && $OUT == *"added fs"* ]] && as owner ls | grep -q "apps/api/.env.local" \
+  && pass "init created the project and environment and pushed" || fail "init output: $OUT"
+echo "C=1" > .env.prod
+as owner status | grep -q ".env.prod looks like it holds secrets" && pass "status suggests unsynced secret files" || fail "no hint: $(as owner status)"
+# checklist order: .env, .env.prod, .mcp.json, apps/api/.env.local, notes.txt; tick .env.prod, save, push
+OUT=$(printf '2\n0\n1\n\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "re-run init: $OUT"
+grep -q '".env.prod" = ".env.prod"' envslot.toml && grep -q '".env" = ".env"' envslot.toml && pass "re-running init starts syncing a ticked file" || fail "envslot.toml: $(cat envslot.toml)"
+as owner ls | grep -q "^.env.prod" && ! as owner status | grep -q "looks like" && pass "the new file was pushed and the hint goes away"
+OUT=$(printf '2\n0\n1\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "re-run init: $OUT"
+! grep -q 'env.prod' envslot.toml && grep -q '".mcp.json" = "claude"' envslot.toml && as owner ls | grep -q "^.env.prod" && pass "unticking stops syncing but keeps the server copy" || fail "untick: $OUT"
+OUT=$(ENVSLOT_PROMPT=never as owner init 2>&1 || true); [[ $OUT == *"already exists"* ]] && pass "re-running init without a terminal changes nothing"
+OUT=$(cd "$WORK" && as owner push 2>&1 || true); [[ $OUT == *"envslot init"* ]] && pass "push without envslot.toml points to init"
+! grep -q '^env' envslot.toml && grep -q 'env = "development"' envslot.local.toml && pass "init left env unset for the team and kept development for the owner"
+
+echo "personal environments"
+for u in newbie fresh; do
+  printf 'member-password-1\n' | as owner user create $u >/dev/null
+  as owner grant $u project acme-labs/shop-app read >/dev/null
+  printf 'member-password-1\n' | as $u login "$SERVER" --password -u $u >/dev/null
+done
+as owner env create --for newbie --copy-from development -p acme-labs/shop-app | grep -q "files copied from development" && pass "admin set up newbie's environment from development"
+REPO_D="$WORK/repo-newbie"; mkdir -p "$REPO_D"; cp "$REPO_C/envslot.toml" "$REPO_D/"; cd "$REPO_D"
+as newbie pull >/dev/null 2>&1 && [[ $(cat .env) == "A=1" ]] && pass "member's plain pull gets their own environment" || fail "newbie pull"
+as newbie whoami | grep -q "env:     newbie (your own)" && pass "whoami shows the member's own environment"
+expect_fail as newbie pull -e development && pass "development stays locked to members"
+echo "A=mine" > .env; as newbie push .env >/dev/null 2>&1
+[[ $(as newbie cat .env) == "A=mine" && $(as owner cat .env -e development -p acme-labs/shop-app) == "A=1" ]] && pass "member pushes to their own environment only"
+as fresh env ls -p acme-labs/shop-app | grep -q newbie && fail "fresh can see newbie's environment" || pass "personal environments are private"
+OUT=$(as fresh status 2>&1); [[ $OUT == *"Created your own environment \"fresh\""* ]] && as fresh env ls -p acme-labs/shop-app | grep -q "fresh *yours" \
+  && pass "first use creates an empty environment of your own" || fail "fresh status: $OUT"
 
 echo "access changes"
 as owner revoke sam project acme/web >/dev/null

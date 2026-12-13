@@ -29,7 +29,7 @@ A project's path includes its group, so moving `web` from `acme` to `globex` cha
 
 ## Keep production protected
 
-It's easy to create an environment and forget to protect it. An unprotected `production` environment is visible to anyone with a role on its project or group. Protect it when you create it (`envslot env create production --protected`), or later with `envslot env protect production`.
+New environments are protected, so `production` stays out of reach unless you open it. An open environment is visible to anyone with a role on its project or group, so only open ones that everyone should share (`envslot env create preview --open`, or `envslot env protect preview --off`), and check `envslot env ls` once in a while.
 
 ## Use envslot.local.toml for anything personal
 

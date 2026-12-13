@@ -13,7 +13,7 @@ import (
 )
 
 var order = []string{
-	"login", "init", "pull", "push", "status", "ls", "cat", "history", "whoami", "logout",
+	"login", "init", "pull", "push", "status", "ls", "cat", "history", "mcp", "whoami", "logout",
 	"group", "project", "env", "user", "grant", "revoke", "grants", "token",
 }
 

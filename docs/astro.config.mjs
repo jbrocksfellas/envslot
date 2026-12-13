@@ -32,6 +32,7 @@ export default defineConfig({
 						'guides/backups',
 						'guides/collaborators',
 						'guides/personal-environments',
+						'guides/mcp-servers',
 						'guides/groups',
 						'guides/servers-and-ci',
 					],

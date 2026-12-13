@@ -29,21 +29,23 @@ export function AccessView({
       (g.scope === "environment" && envTargets.has(g.target))
   )
   const admins = (users.data ?? []).filter((u) => u.is_admin && !u.disabled)
-  const protectedEnvs = envs.filter((e) => e.protected)
+  const protectedEnvs = envs.filter((e) => e.protected && !e.owner)
 
   const targets: GrantTarget[] = [
     {
       scope: "project",
       target: project.path,
       label: `All of ${project.name}`,
-      hint: " · unprotected environments",
+      hint: " · own environment and open ones",
     },
-    ...envs.map((e) => ({
-      scope: "environment" as const,
-      target: `${project.path}:${e.slug}`,
-      label: `Only ${e.name}`,
-      hint: e.protected ? " · protected" : "",
-    })),
+    ...envs
+      .filter((e) => !e.owner)
+      .map((e) => ({
+        scope: "environment" as const,
+        target: `${project.path}:${e.slug}`,
+        label: `Only ${e.name}`,
+        hint: e.protected ? " · protected" : "",
+      })),
     ...(project.group_slug
       ? [
           {
@@ -63,8 +65,9 @@ export function AccessView({
         <div className="flex flex-col gap-1">
           <p>
             Access given on the project
-            {project.group_slug ? " or its group" : ""} covers every environment
-            except protected ones.
+            {project.group_slug ? " or its group" : ""} gives each person their
+            own private environment, plus every environment that isn't
+            protected. Project admins also see protected ones.
             {protectedEnvs.length > 0 && (
               <>
                 {" "}
@@ -78,7 +81,7 @@ export function AccessView({
                     </span>
                   </span>
                 ))}
-                . People only see those if they're given access to that
+                . Everyone else only sees those if they're given access to that
                 environment directly.
               </>
             )}

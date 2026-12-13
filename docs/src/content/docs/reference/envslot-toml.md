@@ -13,10 +13,16 @@ env = "development"
 [files]
 ".env" = "root.env"
 "apps/api/.env" = "api.env"
-".mcp.json" = "mcp.json"
+
+[mcp]
+file = "mcp"
+
+[mcp.targets]
+".mcp.json" = "claude"
+".codex/config.toml" = "codex"
 ```
 
-The CLI finds this file by looking in the current directory and then in each parent, so commands work from anywhere inside the repository. `envslot init` will create one for you.
+The CLI finds this file by looking in the current directory and then in each parent, so commands work from anywhere inside the repository. `envslot init` will create one for you, and running it again lets you tick and untick the files to sync. That rewrites the whole file, so comments you add by hand are not kept. Settings from `envslot.local.toml` are never copied into it.
 
 ## Settings
 
@@ -27,6 +33,8 @@ Required. The path of the project: `group/name` for a project in a group, or jus
 ### `env`
 
 The environment to use when no `--env` flag is given, such as `development`. It can be overridden per person in `envslot.local.toml`, and per command with `--env` or `ENVSLOT_ENV`.
+
+Leave it unset, or set it to `@me`, to give everyone their own [personal environment](/guides/personal-environments/). This is what `envslot init` writes. The CLI asks the server for your personal environment in the project, and creates it the first time.
 
 ### `server`
 
@@ -40,20 +48,28 @@ Keys usually contain dots, so they need quotes. Paths must stay within the repos
 
 When `pull` writes a file that doesn't exist yet, it creates any missing directories and gives the file permissions that only you can read. When it overwrites an existing file, that file keeps its current permissions.
 
+### `[mcp]`
+
+Optional. Writes the servers in an MCP servers file into one or more tool configs, each in its own format. See [MCP servers](/guides/mcp-servers/).
+
+`file` is the name of the MCP servers file in the selected environment. `[mcp.targets]` maps local paths, with the same rules as `[files]`, to a format: `claude`, `codex`, `antigravity` or `opencode`. A path can't be in both `[files]` and `[mcp.targets]`.
+
+`pull` replaces only the MCP section of each target and keeps the rest of the file. `push` skips the targets; use `envslot mcp import` to upload changes made in one of them.
+
 ## envslot.local.toml
 
 An optional second file, next to `envslot.toml`, for settings that apply only to you. It should not be committed, and `envslot init` adds it to `.gitignore`. It accepts two settings, which override the ones in `envslot.toml`:
 
 ```toml title="envslot.local.toml"
-env = "sam"
+env = "development"
 server = "https://envslot.internal:8443"
 ```
 
-The usual reason to have one is to point at a [personal environment](/guides/personal-environments/).
+The usual reason to have one is to work in a shared environment, such as `development`, instead of your [personal environment](/guides/personal-environments/).
 
 ## Precedence
 
-The environment is chosen from the first of these that's set: the `--env` flag, the `ENVSLOT_ENV` variable, `env` in `envslot.local.toml`, then `env` in `envslot.toml`.
+The environment is chosen from the first of these that's set: the `--env` flag, the `ENVSLOT_ENV` variable, `env` in `envslot.local.toml`, then `env` in `envslot.toml`. If none is set, it's your personal environment.
 
 The server is chosen from the `--server` flag, the `ENVSLOT_SERVER` variable, `server` in `envslot.local.toml` or `envslot.toml`, then your most recent login.
 

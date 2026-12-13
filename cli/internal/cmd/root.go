@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -23,18 +24,19 @@ var (
 )
 
 type ctx struct {
-	client  *client.Client
-	server  string
-	repo    *config.Repo
-	project string
-	env     string
+	client   *client.Client
+	server   string
+	username string
+	repo     *config.Repo
+	project  string
+	env      string
 }
 
 func NewRoot(version string) *cobra.Command {
 	appVersion = version
 	root := &cobra.Command{
 		Use:           "envslot",
-		Short:         "Sync .env, .mcp.json and other config files from a self-hosted envslot server",
+		Short:         "Sync .env files, MCP servers and other config from a self-hosted envslot server",
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -43,7 +45,7 @@ func NewRoot(version string) *cobra.Command {
 	root.PersistentFlags().StringVarP(&flagProject, "project", "p", "", "project path, e.g. group/project (default: from envslot.toml)")
 	root.PersistentFlags().StringVarP(&flagEnv, "env", "e", "", "environment (default: $ENVSLOT_ENV, envslot.local.toml, envslot.toml)")
 
-	root.AddCommand(loginCmd(), logoutCmd(), whoamiCmd(), initCmd(), pullCmd(), pushCmd(), statusCmd(), lsCmd(), catCmd(), historyCmd(),
+	root.AddCommand(loginCmd(), logoutCmd(), whoamiCmd(), initCmd(), pullCmd(), pushCmd(), statusCmd(), lsCmd(), catCmd(), historyCmd(), mcpCmd(),
 		groupCmd(), projectCmd(), envCmd(), userCmd(), grantCmd(), revokeCmd(), grantsCmd(), tokenCmd())
 	return root
 }
@@ -110,10 +112,34 @@ func load(needRepo, needProject, needEnv bool) (*ctx, error) {
 	if (needProject || needEnv) && c.project == "" {
 		return nil, errors.New("no project: pass --project group/name or run inside a repo with envslot.toml")
 	}
-	if needEnv && c.env == "" {
-		return nil, errors.New("no environment: pass --env, set ENVSLOT_ENV, or set env in envslot.toml / envslot.local.toml")
+	if needEnv && (c.env == "" || c.env == config.PersonalEnv) {
+		env, err := personalEnv(c)
+		if err != nil {
+			return nil, err
+		}
+		c.env = env
 	}
 	return c, nil
+}
+
+// personalEnv finds (or creates) the caller's own environment in c.project, used when no environment is set.
+func personalEnv(c *ctx) (string, error) {
+	var res struct {
+		Slug    string
+		Created bool
+	}
+	if err := c.client.Do("POST", "/envs/personal", url.Values{"project": {c.project}}, map[string]any{}, &res); err != nil {
+		var apiErr *client.APIError
+		if errors.As(err, &apiErr) && apiErr.Status == 404 && apiErr.Message == "not found" {
+			return "", fmt.Errorf("this server doesn't have personal environments yet; pass --env or set env in %s", config.RepoFile)
+		}
+		return "", fmt.Errorf("finding your own environment in %s: %w", c.project, err)
+	}
+	if res.Created {
+		fmt.Fprintf(os.Stderr, "Created your own environment %q in %s. Only you (and server admins) can see it.\n", res.Slug, c.project)
+		fmt.Fprintf(os.Stderr, "It starts empty: push your files, or ask a project admin to fill it with `envslot env create --for <you> --copy-from development`.\n")
+	}
+	return res.Slug, nil
 }
 
 func table(header ...string) *tabwriter.Writer {

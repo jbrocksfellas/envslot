@@ -12,6 +12,7 @@ import (
 	"envslot/internal/browser"
 	"envslot/internal/client"
 	"envslot/internal/config"
+	"envslot/internal/scan"
 )
 
 type loginResult struct {
@@ -213,8 +214,10 @@ func whoamiCmd() *cobra.Command {
 			if c.project != "" {
 				fmt.Printf("project: %s\n", c.project)
 			}
-			if c.env != "" {
+			if c.env != "" && c.env != config.PersonalEnv {
 				fmt.Printf("env:     %s\n", c.env)
+			} else if c.project != "" && me.Token.Kind != "machine" {
+				fmt.Printf("env:     %s (your own)\n", scan.Slug(me.Username))
 			}
 			if c.repo != nil {
 				fmt.Printf("repo:    %s\n", c.repo.Root)

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { AppError, projectPath, type Actor, type Core, type Role, type Scope } from "./core";
+import { AppError, projectPath, type Actor, type Core, type FileKind, type Role, type Scope } from "./core";
 import { b64decode, b64encode } from "./crypto";
 
 const SESSION_COOKIE = "envslot_session";
@@ -61,7 +61,7 @@ export function apiRoutes() {
     await next();
   });
 
-  api.get("/health", (c) => c.json({ ok: true }));
+  api.get("/health", (c) => c.json({ ok: true, features: ["mcp", "personal-envs"] }));
 
   api.get("/setup", async (c) => c.json({ needs_setup: await c.var.core.needsSetup(), setup_enabled: !!c.var.core.opts.setupToken }));
 
@@ -229,8 +229,16 @@ export function apiRoutes() {
   });
   api.post("/envs", async (c) => {
     const b = await body(c);
-    await c.var.core.createEnv(c.var.actor, q(c, "project"), str(b.slug, "slug"), str(b.name, "name", false), b.protected === true);
+    await c.var.core.createEnv(c.var.actor, q(c, "project"), str(b.slug, "slug"), str(b.name, "name", false), b.protected !== false);
     return c.json({ ok: true }, 201);
+  });
+  api.post("/envs/personal", async (c) => {
+    const b = await body(c);
+    const res = await c.var.core.personalEnv(c.var.actor, q(c, "project"), {
+      user: str(b.user, "user", false) || undefined,
+      copyFrom: str(b.copy_from, "copy_from", false) || undefined,
+    });
+    return c.json(res, res.created ? 201 : 200);
   });
   api.patch("/env", async (c) => {
     const b = await body(c);
@@ -249,16 +257,16 @@ export function apiRoutes() {
   api.get("/files", async (c) => {
     const { env } = await c.var.core.getEnv(c.var.actor, q(c, "project"), q(c, "env"));
     const files = await c.var.core.listFiles(env);
-    return c.json(files.map((f) => ({ name: f.name, version: f.current_version, size: f.size, updated_at: f.updated_at, updated_by: f.updated_by })));
+    return c.json(files.map((f) => ({ name: f.name, kind: f.kind, version: f.current_version, size: f.size, updated_at: f.updated_at, updated_by: f.updated_by })));
   });
   api.get("/pull", async (c) => {
     const { role, files } = await c.var.core.pull(c.var.actor, q(c, "project"), q(c, "env"));
-    return c.json({ role, files: files.map((f) => ({ name: f.name, version: f.version, content: b64encode(f.content) })) });
+    return c.json({ role, files: files.map((f) => ({ name: f.name, kind: f.kind, version: f.version, content: b64encode(f.content) })) });
   });
   api.get("/file", async (c) => {
     const v = c.req.query("version");
     const f = await c.var.core.readFile(c.var.actor, q(c, "project"), q(c, "env"), q(c, "name"), v ? Number(v) : undefined);
-    return c.json({ name: f.name, version: f.version, current_version: f.current_version, content: b64encode(f.content) });
+    return c.json({ name: f.name, kind: f.kind, version: f.version, current_version: f.current_version, content: b64encode(f.content) });
   });
   api.put("/file", async (c) => {
     const b = await body(c);
@@ -270,7 +278,7 @@ export function apiRoutes() {
     }
     const base = b.base_version === null || b.base_version === undefined ? null : Number(b.base_version);
     if (base !== null && !Number.isInteger(base)) throw new AppError(400, "base_version must be an integer or null");
-    const res = await c.var.core.putFile(c.var.actor, q(c, "project"), q(c, "env"), q(c, "name"), content, base, str(b.message, "message", false));
+    const res = await c.var.core.putFile(c.var.actor, q(c, "project"), q(c, "env"), q(c, "name"), content, base, str(b.message, "message", false), b.kind === undefined || b.kind === null ? undefined : (str(b.kind, "kind") as FileKind));
     return c.json(res);
   });
   api.post("/file/restore", async (c) => {

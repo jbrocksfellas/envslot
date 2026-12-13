@@ -13,8 +13,8 @@ import (
 )
 
 func newSyncer(c *ctx) (*syncer.Syncer, error) {
-	if len(c.repo.Files) == 0 {
-		return nil, fmt.Errorf("no [files] mappings in %s", config.RepoFile)
+	if len(c.repo.Files) == 0 && c.repo.MCP == nil {
+		return nil, fmt.Errorf("no [files] or [mcp] mappings in %s", config.RepoFile)
 	}
 	st, err := syncer.LoadState(c.repo.Root)
 	if err != nil {
@@ -87,7 +87,11 @@ func pushCmd() *cobra.Command {
 			}
 			only := map[string]bool{}
 			for _, a := range args {
-				only[strings.TrimPrefix(a, "./")] = true
+				p := strings.TrimPrefix(a, "./")
+				if c.repo.MCP != nil && c.repo.MCP.Targets[p] != "" {
+					return fmt.Errorf("%s is written from the MCP servers in envslot; edit them in the dashboard, or run `envslot mcp import %s`", p, p)
+				}
+				only[p] = true
 			}
 			fmt.Fprintf(os.Stderr, "Pushing to %s:%s on %s\n", c.project, c.env, c.server)
 			results, err := s.Push(only, force, message)
@@ -134,7 +138,13 @@ func statusCmd() *cobra.Command {
 				}
 				row(w, x.Mapping.Path, x.Mapping.Name, remote, x.Verdict)
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if hint := unsyncedHint(c.repo); hint != "" {
+				fmt.Printf("\n%s\n", hint)
+			}
+			return nil
 		},
 	}
 }
@@ -150,6 +160,7 @@ func lsCmd() *cobra.Command {
 			}
 			var files []struct {
 				Name      string `json:"name"`
+				Kind      string `json:"kind"`
 				Version   int    `json:"version"`
 				Size      int    `json:"size"`
 				UpdatedAt int64  `json:"updated_at"`
@@ -158,9 +169,9 @@ func lsCmd() *cobra.Command {
 			if err := c.client.Do("GET", "/files", queryEnv(c), nil, &files); err != nil {
 				return err
 			}
-			w := table("NAME", "VERSION", "SIZE", "UPDATED", "BY")
+			w := table("NAME", "TYPE", "VERSION", "SIZE", "UPDATED", "BY")
 			for _, f := range files {
-				row(w, f.Name, fmt.Sprintf("v%d", f.Version), f.Size, fmtTime(f.UpdatedAt), f.UpdatedBy)
+				row(w, f.Name, f.Kind, fmt.Sprintf("v%d", f.Version), f.Size, fmtTime(f.UpdatedAt), f.UpdatedBy)
 			}
 			return w.Flush()
 		},

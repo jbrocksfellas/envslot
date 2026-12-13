@@ -15,7 +15,7 @@ curl -s https://envslot.example.com/api/v1/login \
   -d '{"username": "me", "password": "…", "name": "my-script"}'
 ```
 
-The response contains a `token` and the `user`. The CLI's browser login uses two further unauthenticated endpoints instead: `POST /device/start` returns a `device_code` and a `user_code`, and the CLI then calls `POST /device/poll` with the `device_code` every couple of seconds until someone approves the `user_code` at `/device` in the web UI. The `name` is optional and shows up in the token list. `POST /logout` revokes the token used to call it, `GET /me` describes the current user, and `GET /health` returns `{"ok": true}` without authentication.
+The response contains a `token` and the `user`. The CLI's browser login uses two further unauthenticated endpoints instead: `POST /device/start` returns a `device_code` and a `user_code`, and the CLI then calls `POST /device/poll` with the `device_code` every couple of seconds until someone approves the `user_code` at `/device` in the web UI. The `name` is optional and shows up in the token list. `POST /logout` revokes the token used to call it, `GET /me` describes the current user, and `GET /health` returns `{"ok": true, "features": [...]}` without authentication. `features` lists optional capabilities, such as `"mcp"` for MCP servers files and `"personal-envs"` for personal environments.
 
 The web UI uses the same API with a session cookie instead of a bearer token. `POST /session` signs in and sets the cookie, `DELETE /session` signs out, and `GET /setup` and `POST /setup` create the first admin. Requests that use the cookie and change something must carry an `Origin` header that matches the server's host.
 
@@ -25,11 +25,11 @@ These endpoints all take `project` and `env` in the query string.
 
 ### `GET /files`
 
-Lists the files in the environment, each with its `name`, current `version`, `size`, `updated_at` and `updated_by`.
+Lists the files in the environment, each with its `name`, `kind` (`file` or `mcp`), current `version`, `size`, `updated_at` and `updated_by`.
 
 ### `GET /pull`
 
-Returns every file in the environment, decrypted, as `{"role", "files": [{"name", "version", "content"}]}`, where `role` is your access to the environment. This is what `envslot pull` uses.
+Returns every file in the environment, decrypted, as `{"role", "files": [{"name", "kind", "version", "content"}]}`, where `role` is your access to the environment. This is what `envslot pull` uses.
 
 ### `GET /file?name=…`
 
@@ -37,7 +37,7 @@ Returns one file. Add `version=` for an older version.
 
 ### `PUT /file?name=…`
 
-Creates or updates a file. The body is `{"content", "base_version", "message"}`. Set `base_version` to `0` to create a file that mustn't already exist, to the version you last saw to update safely, or to `null` to overwrite regardless. The response is `{"version", "unchanged"}`.
+Creates or updates a file. The body is `{"content", "base_version", "message", "kind"}`. `kind` is optional: `file` (the default) or `mcp` for [MCP servers](/guides/mcp-servers/). It's set when the file is created and can't change afterwards. MCP servers content must be JSON of the form `{"servers": {...}}`, and is checked on every write. Set `base_version` to `0` to create a file that mustn't already exist, to the version you last saw to update safely, or to `null` to overwrite regardless. The response is `{"version", "unchanged"}`.
 
 ### `DELETE /file?name=…`
 
@@ -78,11 +78,13 @@ Lists the environments you can see, each with your `role`.
 
 ### `POST /envs?project=…`
 
-Creates an environment from `{"slug", "name", "protected"}`. Requires the admin role on the project. Only admins can create protected ones.
+Creates an environment from `{"slug", "name", "protected"}`. Requires the admin role on the project. `protected` defaults to `true`; pass `false` for an environment everyone on the project can use.
+
+`POST /envs/personal?project=…` returns the caller's personal environment, `{"slug", "owner", "created", "copied"}`, creating it if needed. Project admins can pass `{"user": "sam", "copy_from": "development"}` to create someone else's, filled with the current files of another environment. `GET /envs` includes `owner` (a username, or `null` for shared environments) and `mine` for each one.
 
 ### `PATCH /env`, `DELETE /env`
 
-Rename an environment, change whether it's `protected`, or delete it. Both take `project` and `env`. Admin only.
+Rename an environment, change whether it's `protected`, or delete it. Both take `project` and `env`. Changing one requires the admin role on the project; deleting one is for server admins.
 
 ## Users, access and tokens
 

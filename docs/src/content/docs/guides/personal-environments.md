@@ -1,47 +1,73 @@
 ---
 title: Personal environments
-description: Give each person their own values for the same files, while everyone shares one envslot.toml.
+description: Everyone on a project works in an environment of their own by default, while shared ones like production stay protected.
 ---
 
-Sometimes everyone working on a project needs the same files but with different contents: their own API keys, a database on their own machine, a personal token in `.mcp.json`. The simplest way to handle that in envslot is to give each person an environment of their own.
-
-## Creating one
-
-As an admin, create an environment named after the person and grant it to them:
+Everyone with access to a project gets a personal environment in it. It's named after them, and only they and server admins can see it. Unless they ask for another environment, `envslot pull` and `envslot push` use their personal one. So the setup for a new person is just:
 
 ```sh
-envslot env create sam -p acme/web --name "Sam (personal)"
-envslot grant sam environment acme/web:sam admin
+envslot login https://envslot.example.com
+git clone … && cd the-repo
+envslot pull
 ```
 
-If other collaborators have a role on the whole project, they'll be able to read this environment too. To keep it to Sam, protect it:
+Shared environments such as `development`, `staging` and `production` are protected when they're created. Members don't see them unless a project admin grants them access, and even then they only use them when they ask, as in `envslot pull -e development`.
+
+## How it works
+
+The committed `envslot.toml` leaves `env` unset. When no environment is set anywhere, the CLI asks the server for your personal environment in the project, and creates it the first time:
+
+```
+Created your own environment "sam" in acme/web. Only you (and server admins) can see it.
+```
+
+The name comes from your username, lowercased, with anything other than letters and digits turned into `-`. You can also write `env = "@me"` or pass `-e @me` to mean the same thing.
+
+Your personal environment belongs to you: you have the `admin` role on it, whatever your role on the project. Project admins can't see it. If you lose access to the project, you lose access to it too.
+
+## Setting someone up
+
+As an admin, create the account and give it access to the project. `read` is enough: their personal environment is theirs either way, and the role only matters for environments that aren't protected.
 
 ```sh
-envslot env protect sam -p acme/web
+envslot user create sam
+envslot grant sam project acme/web read
 ```
 
-## Using it
+A new personal environment starts empty. To give Sam working values on their first pull, create their environment yourself as a copy of a shared one:
 
-The repository's `envslot.toml` should keep pointing at the shared environment, since that's the right default for everyone else. Sam overrides it locally in `envslot.local.toml`, which sits next to it and is ignored by git:
+```sh
+envslot env create --for sam --copy-from development -p acme/web
+```
+
+```
+Created acme/web:sam for sam, with 3 files copied from development. They get it by default when they pull.
+```
+
+Sam now runs `envslot pull` and gets those files, then changes and pushes their own values without touching `development`. In the web UI, anyone who doesn't have a personal environment in a project yet can create one with the person icon next to the environment tabs.
+
+## Working in a shared environment
+
+When someone needs a shared environment, grant it to them directly:
+
+```sh
+envslot grant sam environment acme/web:development write
+```
+
+They can then pass `-e development` to any command, or make it their default by setting it in `envslot.local.toml`, which sits next to `envslot.toml` and is ignored by git:
 
 ```toml title="envslot.local.toml"
-env = "sam"
+env = "development"
 ```
 
-From then on, `envslot pull` and `envslot push` on Sam's machine use the personal environment. The shared values are still a flag away:
+`envslot init` does this for the person who runs it when they pick a shared environment, so the project's owner keeps working in `development` while everyone else defaults to their own.
+
+## Open environments
+
+If you'd rather everyone on the project share an environment, create it open:
 
 ```sh
-envslot cat root.env -e development
+envslot env create preview --open -p acme/web
 ```
 
-## Starting from the shared values
-
-A personal environment starts empty. The quickest way to fill it is to pull the shared files, edit what's different, and push:
-
-```sh
-envslot pull -e development --force
-# edit .env and .mcp.json
-envslot push
-```
-
-Because `envslot.local.toml` points at the personal environment, that final `push` lands there rather than in `development`.
+Everyone with a role on the project or its group can use an open environment, with that role. `envslot env protect preview --off` opens an existing one, and `envslot env protect preview` protects it again.

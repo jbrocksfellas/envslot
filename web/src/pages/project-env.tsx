@@ -8,6 +8,7 @@ import {
   FileKeyIcon,
   FileTextIcon,
   FileUpIcon,
+  PlugIcon,
   PlusIcon,
   SearchIcon,
   Trash2Icon,
@@ -59,10 +60,17 @@ import { fileSize, fullDate, timeAgo } from "@/lib/format"
 import { useAction } from "@/lib/mutate"
 import { keys } from "@/lib/queries"
 import { fileUrl } from "@/lib/routes"
-import type { Env, FileContent, FileEntry, Project } from "@/lib/types"
+import type {
+  Env,
+  FileContent,
+  FileEntry,
+  FileKind,
+  Project,
+} from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-export function fileIcon(name: string) {
+export function fileIcon(name: string, kind?: FileKind) {
+  if (kind === "mcp") return PlugIcon
   if (/\.json$/i.test(name)) return FileJsonIcon
   if (/(^|\.)env$|\.env\.|^\.env/i.test(name)) return FileKeyIcon
   return FileTextIcon
@@ -260,7 +268,7 @@ export function EnvView({
             </TableHeader>
             <TableBody>
               {list.map((f) => {
-                const Icon = fileIcon(f.name)
+                const Icon = fileIcon(f.name, f.kind)
                 const href = fileUrl(project.path, env.slug, f.name)
                 return (
                   <TableRow
@@ -278,6 +286,11 @@ export function EnvView({
                         >
                           {f.name}
                         </Link>
+                        {f.kind === "mcp" && (
+                          <span className="rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            MCP servers
+                          </span>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>

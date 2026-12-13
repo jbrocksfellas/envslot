@@ -111,6 +111,7 @@ func (s *Syncer) Pull(force, dryRun bool) ([]Result, error) {
 		s.record(m, rf.Version, rhash)
 		results = append(results, Result{m, Wrote, fmt.Sprintf("v%d", rf.Version)})
 	}
+	results = append(results, s.pullMCP(remote, force, dryRun)...)
 	if !dryRun {
 		if err := s.State.Save(); err != nil {
 			return results, err
@@ -163,7 +164,7 @@ func (s *Syncer) Push(only map[string]bool, force bool, message string) ([]Resul
 			v := st.Version
 			base = &v
 		}
-		res, err := s.Client.PutFile(s.Project, s.Env, m.Name, loc.data, base, message)
+		res, err := s.Client.PutFile(s.Project, s.Env, m.Name, loc.data, base, message, "")
 		if client.IsStatus(err, 409) {
 			results = append(results, Result{m, Conflict, err.Error() + " (pull first, or push --force)"})
 			continue
@@ -228,5 +229,5 @@ func (s *Syncer) Status() ([]Status, error) {
 		}
 		out = append(out, Status{Mapping: m, LocalExists: loc.exists, RemoteVersion: rf.Version, Verdict: v})
 	}
-	return out, nil
+	return append(out, s.statusMCP(remote)...), nil
 }

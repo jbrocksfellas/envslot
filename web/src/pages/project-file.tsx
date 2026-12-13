@@ -8,7 +8,9 @@ import {
   EyeIcon,
   EyeOffIcon,
   GitCompareArrowsIcon,
+  LayersIcon,
   ListIcon,
+  PlugIcon,
   RotateCcwIcon,
   Trash2Icon,
   XIcon,
@@ -21,6 +23,7 @@ import type { EditorLanguage } from "@/components/app/code-editor"
 import { ConfirmDialog } from "@/components/app/confirm"
 import { CopyButton } from "@/components/app/copy-button"
 import { DiffView } from "@/components/app/diff-view"
+import { McpEditor, McpFormats } from "@/components/app/mcp-editor"
 import { ErrorState } from "@/components/app/states"
 import { VariablesEditor } from "@/components/app/variables-editor"
 import { Badge } from "@/components/ui/badge"
@@ -69,8 +72,12 @@ import { canWrite, downloadBytes, fileIcon } from "./project-env"
 
 const CodeEditor = React.lazy(() => import("@/components/app/code-editor"))
 
-function languageFor(name: string, dotenv: boolean): EditorLanguage {
-  if (/\.json$/i.test(name)) return "json"
+function languageFor(
+  name: string,
+  dotenv: boolean,
+  mcp: boolean
+): EditorLanguage {
+  if (mcp || /\.json$/i.test(name)) return "json"
   return dotenv ? "env" : "text"
 }
 
@@ -93,7 +100,7 @@ export function FileView({
 
   const [base, setBase] = React.useState<Base | null>(null)
   const [draft, setDraft] = React.useState("")
-  const [mode, setMode] = React.useState<"vars" | "raw">("vars")
+  const [mode, setMode] = React.useState<"vars" | "raw" | "formats">("vars")
   const [dotenv, setDotenv] = React.useState(false)
   const [reveal, setReveal] = React.useState(false)
   const [message, setMessage] = React.useState("")
@@ -107,6 +114,7 @@ export function FileView({
     [file.data]
   )
   const dirty = !!base && draft !== base.text
+  const mcp = file.data?.kind === "mcp"
 
   React.useEffect(() => {
     if (!file.data || !decoded || decoded.text === null) return
@@ -117,10 +125,11 @@ export function FileView({
       base.text === decoded.text
     )
       return
-    const isEnv = looksLikeDotenv(name, decoded.text)
+    const isMcp = file.data.kind === "mcp"
+    const isEnv = !isMcp && looksLikeDotenv(name, decoded.text)
     if (!base) {
       setDotenv(isEnv)
-      setMode(isEnv ? "vars" : "raw")
+      setMode(isEnv || isMcp ? "vars" : "raw")
     }
     setBase({ version: file.data.version, text: decoded.text })
     setDraft(decoded.text)
@@ -212,7 +221,7 @@ export function FileView({
 
   if (file.isError) return <ErrorState error={file.error} what="file" />
 
-  const Icon = fileIcon(name)
+  const Icon = fileIcon(name, file.data?.kind)
   const current = file.data?.version ?? 0
   const latest = history.data?.[0]
 
@@ -352,11 +361,35 @@ export function FileView({
           ) : (
             <>
               <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
-                {dotenv ? (
+                {mcp ? (
                   <ToggleGroup
                     type="single"
                     value={mode}
-                    onValueChange={(v) => v && setMode(v as "vars" | "raw")}
+                    onValueChange={(v) => v && setMode(v as typeof mode)}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <ToggleGroupItem value="vars" aria-label="Servers view">
+                      <PlugIcon />
+                      Servers
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="raw" aria-label="JSON">
+                      <CodeIcon />
+                      JSON
+                    </ToggleGroupItem>
+                    <ToggleGroupItem
+                      value="formats"
+                      aria-label="Formats for each tool"
+                    >
+                      <LayersIcon />
+                      Formats
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                ) : dotenv ? (
+                  <ToggleGroup
+                    type="single"
+                    value={mode}
+                    onValueChange={(v) => v && setMode(v as typeof mode)}
                     variant="outline"
                     size="sm"
                   >
@@ -379,7 +412,16 @@ export function FileView({
                   </span>
                 )}
               </div>
-              {mode === "vars" ? (
+              {mode === "vars" && mcp ? (
+                <McpEditor
+                  text={draft}
+                  onChange={setDraft}
+                  readOnly={!writable}
+                  revealAll={reveal}
+                />
+              ) : mode === "formats" ? (
+                <McpFormats text={draft} name={name} revealAll={reveal} />
+              ) : mode === "vars" ? (
                 <VariablesEditor
                   text={draft}
                   onChange={setDraft}
@@ -393,7 +435,7 @@ export function FileView({
                       value={draft}
                       onChange={setDraft}
                       readOnly={!writable}
-                      language={languageFor(name, dotenv)}
+                      language={languageFor(name, dotenv, mcp)}
                     />
                   </React.Suspense>
                   {!reveal && (

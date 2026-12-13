@@ -12,6 +12,7 @@ envslot push          # uploads your local changes as new versions
 - **Encrypted at rest.** Each environment has its own AES-256-GCM key, wrapped by a master key.
 - **Versioned.** Every push creates a version, with history, diffs, restore, and conflict detection when two people edit the same file.
 - **Runs anywhere.** One codebase runs on **Cloudflare Workers + D1** (free tier) or in a **Docker container** with SQLite (any VM or home server).
+- **MCP servers once, every agent.** Keep a project's MCP servers as one list and `envslot pull` writes them for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), Antigravity (`mcp_config.json`) and OpenCode (`opencode.json`), leaving the rest of each file alone.
 - **One CLI binary** for Linux, macOS and Windows. **Web UI** for browsing, editing and managing access.
 
 ```
@@ -91,11 +92,12 @@ The token is stored in the OS keyring (macOS Keychain, Windows Credential Manage
 ## 3. Use it in a repo
 
 ```sh
-envslot init --project acme/web --env development \
-  --file .env=root.env --file apps/api/.env=api.env --file .mcp.json=mcp.json
+envslot init
 ```
 
-This writes `envslot.toml` (commit it) and adds the mapped files to `.gitignore`:
+`init` asks which server, project and environment to use, and creates them if needed. It suggests a project named after the git remote. It then lists the git-ignored and secret-looking files, with likely secrets ticked, so you can pick what to sync, and offers to push them. Run `envslot init` again later to change what's synced: the same list opens with the synced files ticked, and ticking or unticking only edits `envslot.toml`. In scripts, pass everything as flags: `envslot init --project acme/web --env development --file .env=root.env`.
+
+The result is `envslot.toml` (commit it); the synced files are git-ignored:
 
 ```toml
 project = "acme/web"
@@ -112,8 +114,22 @@ env = "development"
 |---|---|
 | `envslot pull [-e env] [--force] [--dry-run]` | Write every mapped file. Files you've changed locally are skipped unless `--force`. |
 | `envslot push [paths…] [-m note] [--force]` | Upload changed files. Rejected if someone pushed since your last pull, unless `--force`. |
-| `envslot status` | Per file: in sync / local changes / remote changed / conflict. |
+| `envslot init` (again) | Tick or untick files to start or stop syncing them. |
+| `envslot status` | Per file: in sync / local changes / remote changed / conflict, plus a hint when secret-looking files aren't synced. |
 | `envslot ls`, `cat <name>`, `history <name>` | Inspect what's stored. |
+| `envslot mcp import <path> [--replace]` | Upload the MCP servers from a Claude, Codex, Antigravity or OpenCode config. |
+
+**MCP servers:** add an `[mcp]` section to write one MCP servers file into each tool's config on `pull`:
+
+```toml
+[mcp]
+file = "mcp"
+
+[mcp.targets]
+".mcp.json" = "claude"
+".codex/config.toml" = "codex"
+"opencode.json" = "opencode"
+```
 
 **Choosing the environment**, highest priority first: `--env` flag, then `$ENVSLOT_ENV`, then `envslot.local.toml` (gitignored, per person), then `envslot.toml`. For a personal environment:
 
@@ -138,10 +154,11 @@ envslot pull -e production
 envslot group create acme --name "Acme Corp"
 envslot project create web --group acme
 envslot env create development -p acme/web
-envslot env create production  -p acme/web --protected
+envslot env create production  -p acme/web                    # new envs are protected; --open shares one with the project
 envslot user create sam
-envslot grant sam project acme/web write                   # dev + other unprotected envs
-envslot grant sam environment acme/web:production read     # explicit, because production is protected
+envslot grant sam project acme/web read                    # sam gets a private env of their own, used by default
+envslot env create --for sam --copy-from development -p acme/web   # optional: start it with development's files
+envslot grant sam environment acme/web:development write    # explicit, because development is protected
 envslot project move acme/web --group other                   # path becomes other/web
 ```
 
@@ -150,10 +167,11 @@ All of this can also be done in the web UI under **Projects**, **Users** and **A
 How access is decided for an environment:
 
 1. **Admins** can do everything.
-2. **Protected environment:** only a grant on *that environment* counts.
-3. **Otherwise:** the highest of the user's grants on the environment, its project, and the project's group.
+2. **Personal environment:** its owner has `admin` on it while they can see the project; nobody else, unless granted that environment.
+3. **Protected environment** (the default for new ones): a grant on *that environment*, or `admin` on its project or group.
+4. **Open environment:** the highest of the user's grants on the environment, its project, and the project's group.
 
-Roles: `read` (pull), `write` (pull and push), `admin` (also create projects in a group or environments in a project). Users, grants, protected flags and deletions are global-admin only. Every login, pull, push, reveal and access change goes to the **Audit** log.
+Roles: `read` (pull), `write` (pull and push), `admin` (also create projects in a group or environments in a project). Each member works in a personal environment named after them, which only they and server admins can see; `envslot pull` uses it unless an env is set. Users, grants and deletions are global-admin only. Every login, pull, push, reveal and access change goes to the **Audit** log.
 
 ---
 

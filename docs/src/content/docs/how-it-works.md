@@ -47,7 +47,9 @@ Users start with no access at all. An admin grants each user a role (`read`, `wr
 
 When a user asks for an environment, the server takes the highest role they have on that environment, its project, and the project's group. So a `read` grant on the `acme` group and a `write` grant on `acme/web` together give `write` on `acme/web:development`.
 
-Protected environments are the exception. For a protected environment, grants on the project and group are ignored, and only a grant on that exact environment counts. This is what makes it safe to give a collaborator `write` on a whole project without also handing them production.
+Protected environments are the exception, and new environments are protected unless created with `--open`. For a protected environment, grants on the project and group are ignored unless they're `admin`, so only project admins and people granted that exact environment can use it. This is what makes it safe to give a collaborator access to a whole project without also handing them production.
+
+Personal environments go one step further. Each belongs to one person, who has the `admin` role on it as long as they can see the project. Nobody else can use it, apart from server admins and anyone granted it directly.
 
 If a user has no role on something, the server behaves as if it doesn't exist. They don't see it in lists, and requests for it return "not found" rather than "forbidden", so nobody learns the names of environments they can't open.
 

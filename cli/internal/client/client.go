@@ -96,6 +96,7 @@ func EnvQuery(project, env string, extra ...string) url.Values {
 
 type RemoteFile struct {
 	Name    string `json:"name"`
+	Kind    string `json:"kind"`
 	Version int    `json:"version"`
 	Content []byte `json:"-"`
 	Raw     string `json:"content"`
@@ -146,9 +147,12 @@ type PutResult struct {
 	Unchanged bool `json:"unchanged"`
 }
 
-func (c *Client) PutFile(project, env, name string, content []byte, base *int, message string) (PutResult, error) {
+func (c *Client) PutFile(project, env, name string, content []byte, base *int, message, kind string) (PutResult, error) {
 	var res PutResult
 	body := map[string]any{"content": base64.StdEncoding.EncodeToString(content), "base_version": base, "message": message}
+	if kind != "" {
+		body["kind"] = kind
+	}
 	err := c.Do("PUT", "/file", EnvQuery(project, env, "name", name), body, &res)
 	return res, err
 }

@@ -110,6 +110,55 @@ describe("files", () => {
   });
 });
 
+describe("mcp files", () => {
+  const url = (name: string) => `/api/v1/file?project=acme/web&env=development&name=${name}`;
+  const servers = {
+    servers: {
+      browser: { type: "stdio", command: "npx", args: ["-y", "@playwright/mcp"], env: { TOKEN: "t" } },
+      docs: { type: "http", url: "https://example.com/mcp", headers: { Authorization: "Bearer x" } },
+    },
+  };
+
+  test("kind is set on creation and returned everywhere", async () => {
+    const put = await call("PUT", url("mcp"), admin, { content: enc(JSON.stringify(servers)), base_version: 0, kind: "mcp" });
+    expect(put.json).toEqual({ version: 1, unchanged: false });
+    await call("PUT", url("root.env"), admin, { content: enc("A=1\n"), base_version: 0 });
+
+    const list = await call("GET", "/api/v1/files?project=acme/web&env=development", admin);
+    expect(list.json.map((f: any) => [f.name, f.kind])).toEqual([
+      ["mcp", "mcp"],
+      ["root.env", "file"],
+    ]);
+    expect((await call("GET", url("mcp"), admin)).json.kind).toBe("mcp");
+    const pull = await call("GET", "/api/v1/pull?project=acme/web&env=development", admin);
+    expect(pull.json.files.find((f: any) => f.name === "mcp").kind).toBe("mcp");
+  });
+
+  test("updates keep the kind and are validated", async () => {
+    await call("PUT", url("mcp"), admin, { content: enc(JSON.stringify(servers)), base_version: 0, kind: "mcp" });
+    const bad = async (doc: unknown) => (await call("PUT", url("mcp"), admin, { content: enc(JSON.stringify(doc)), base_version: 1 })).json.error;
+
+    expect(await bad({ mcpServers: {} })).toContain('{"servers"');
+    expect(await bad({ servers: { "bad name": { type: "stdio", command: "x" } } })).toContain("letters, digits");
+    expect(await bad({ servers: { a: { type: "stdio" } } })).toContain("command is required");
+    expect(await bad({ servers: { a: { type: "http", url: "ftp://x" } } })).toContain("url");
+    expect(await bad({ servers: { a: { type: "stdio", command: "x", url: "https://x" } } })).toContain("unknown field url");
+    expect(await bad({ servers: { a: { type: "stdio", command: "x", env: { A: 1 } } } })).toContain("env must be");
+    const notJson = await call("PUT", url("mcp"), admin, { content: enc("{"), base_version: 1 });
+    expect(notJson.json.error).toContain("valid JSON");
+
+    const ok = await call("PUT", url("mcp"), admin, { content: enc('{"servers":{}}'), base_version: 1 });
+    expect(ok.json.version).toBe(2);
+  });
+
+  test("the kind of an existing file can't change", async () => {
+    await call("PUT", url("root.env"), admin, { content: enc("A=1\n"), base_version: 0 });
+    const r = await call("PUT", url("root.env"), admin, { content: enc('{"servers":{}}'), base_version: 1, kind: "mcp" });
+    expect(r.status).toBe(400);
+    expect((await call("PUT", url("x"), admin, { content: enc("x"), base_version: 0, kind: "nope" })).status).toBe(400);
+  });
+});
+
 describe("permissions", () => {
   test("collaborator sees nothing without grants", async () => {
     expect((await call("GET", "/api/v1/projects", collab)).json).toEqual([]);
@@ -143,8 +192,13 @@ describe("permissions", () => {
     await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "group", target: "acme", role: "admin" });
     expect((await call("POST", "/api/v1/projects", collab, { slug: "api", group: "acme" })).status).toBe(201);
     expect((await call("POST", "/api/v1/projects", collab, { slug: "loose" })).status).toBe(403);
-    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "dev" })).status).toBe(201);
-    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "prod", protected: true })).status).toBe(403);
+    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "dev", protected: false })).status).toBe(201);
+    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "prod" })).status).toBe(201);
+    const envs = (await call("GET", "/api/v1/envs?project=acme/api", collab)).json;
+    expect(envs.map((e: any) => [e.slug, e.protected, e.role])).toEqual([
+      ["dev", 0, "admin"],
+      ["prod", 1, "admin"],
+    ]);
   });
 
   test("non-admins cannot manage users or grants", async () => {
@@ -158,6 +212,63 @@ describe("permissions", () => {
     expect(r.json.path).toBe("other/web");
     expect((await call("GET", "/api/v1/envs?project=other/web", admin)).status).toBe(200);
     expect((await call("DELETE", "/api/v1/groups/acme", admin)).status).toBe(200);
+  });
+});
+
+describe("personal environments", () => {
+  const personal = (token: string, body: unknown = {}) => call("POST", "/api/v1/envs/personal?project=acme/web", token, body);
+  const put = (token: string, env: string, name: string, content: string) =>
+    call("PUT", `/api/v1/file?project=acme/web&env=${env}&name=${name}`, token, { content: enc(content), base_version: 0 });
+
+  test("new environments are locked unless created open", async () => {
+    expect((await call("POST", "/api/v1/envs?project=acme/web", admin, { slug: "staging" })).status).toBe(201);
+    expect((await call("POST", "/api/v1/envs?project=acme/web", admin, { slug: "preview", protected: false })).status).toBe(201);
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "write" });
+    const envs = (await call("GET", "/api/v1/envs?project=acme/web", collab)).json;
+    expect(envs.map((e: any) => e.slug)).toEqual(["development", "preview"]);
+  });
+
+  test("members get a private environment of their own", async () => {
+    expect((await personal(collab)).status).toBe(404);
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "read" });
+    const r = await personal(collab);
+    expect(r.status).toBe(201);
+    expect(r.json).toEqual({ slug: "sam", owner: "sam", created: true, copied: 0 });
+    expect((await personal(collab)).json.created).toBe(false);
+
+    expect((await put(collab, "sam", "a.env", "MINE=1")).status).toBe(200);
+    expect((await put(collab, "development", "a.env", "X=1")).status).toBe(403);
+    const mine = (await call("GET", "/api/v1/envs?project=acme/web", collab)).json.find((e: any) => e.slug === "sam");
+    expect(mine).toMatchObject({ owner: "sam", mine: true, role: "admin" });
+
+    expect((await call("POST", "/api/v1/users", admin, { username: "Third.Person", password: "third-password-1" })).status).toBe(201);
+    await call("POST", "/api/v1/grants", admin, { user: "Third.Person", scope: "project", target: "acme/web", role: "admin" });
+    const third = await login("Third.Person", "third-password-1");
+    expect((await call("GET", "/api/v1/pull?project=acme/web&env=sam", third)).status).toBe(404);
+    expect((await call("GET", "/api/v1/envs?project=acme/web", third)).json.map((e: any) => e.slug)).toEqual(["development", "production"]);
+    expect((await personal(third)).json.slug).toBe("third-person");
+    expect((await call("GET", "/api/v1/pull?project=acme/web&env=sam", admin)).status).toBe(200);
+
+    await call("DELETE", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web" });
+    expect((await call("GET", "/api/v1/pull?project=acme/web&env=sam", collab)).status).toBe(404);
+  });
+
+  test("an admin can set one up for someone, copied from another environment", async () => {
+    await put(admin, "development", "a.env", "SHARED=1");
+    expect((await personal(admin, { user: "sam", copy_from: "development" })).status).toBe(400);
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "read" });
+    const r = await personal(admin, { user: "sam", copy_from: "development" });
+    expect(r.json).toEqual({ slug: "sam", owner: "sam", created: true, copied: 1 });
+    const pulled = (await call("GET", "/api/v1/pull?project=acme/web&env=sam", collab)).json;
+    expect(dec(pulled.files[0].content)).toBe("SHARED=1");
+    expect((await personal(admin, { user: "sam", copy_from: "development" })).status).toBe(409);
+    expect((await personal(collab, { user: "owner" })).status).toBe(403);
+  });
+
+  test("a shared environment with the same name blocks it", async () => {
+    await call("POST", "/api/v1/envs?project=acme/web", admin, { slug: "sam" });
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "read" });
+    expect((await personal(collab)).status).toBe(409);
   });
 });
 

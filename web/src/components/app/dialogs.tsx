@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useQueries } from "@tanstack/react-query"
-import { UploadIcon } from "lucide-react"
+import { FileTextIcon, PlugIcon, UploadIcon } from "lucide-react"
 import { useLocation } from "wouter"
 import {
   Field,
@@ -20,12 +20,14 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { api, encodeBytes, encodeContent } from "@/lib/api"
 import { slugify } from "@/lib/format"
+import { importMcp, serializeMcp } from "@/lib/mcp"
 import { useAction } from "@/lib/mutate"
-import { keys, useGroups, useMe, useProjects, useUsers } from "@/lib/queries"
+import { keys, useGroups, useProjects, useUsers } from "@/lib/queries"
 import { envUrl, fileUrl, groupUrl, projectUrl } from "@/lib/routes"
-import type { Env, Project, Role, Scope } from "@/lib/types"
+import type { Env, FileKind, Project, Role, Scope } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Snippet } from "./copy-button"
 import { FormDialog } from "./form-dialog"
@@ -64,7 +66,6 @@ export function NewProjectDialog({
   onOpenChange,
   group,
 }: DialogProps & { group?: string }) {
-  const me = useMe()
   const groups = useGroups()
   const [, navigate] = useLocation()
   const f = useSlugged(open)
@@ -96,11 +97,7 @@ export function NewProjectDialog({
         })
         await api("POST", "/envs", {
           query: { project: p.path },
-          body: {
-            slug: "production",
-            name: "Production",
-            protected: !!me.data?.is_admin,
-          },
+          body: { slug: "production", name: "Production" },
         })
       }
       return p
@@ -190,9 +187,8 @@ export function NewProjectDialog({
               Start with development and production
             </FieldLabel>
             <FieldDescription>
-              {me.data?.is_admin
-                ? "Production is created protected."
-                : "You can add more environments later."}
+              Both are protected: members work in their own environment and only
+              see these once you grant them.
             </FieldDescription>
           </div>
         </Field>
@@ -270,18 +266,17 @@ export function NewEnvDialog({
   onOpenChange,
   project,
 }: DialogProps & { project: string }) {
-  const me = useMe()
   const [, navigate] = useLocation()
   const f = useSlugged(open)
-  const [isProtected, setProtected] = React.useState(false)
+  const [isOpen, setIsOpen] = React.useState(false)
   React.useEffect(() => {
-    if (open) setProtected(false)
+    if (open) setIsOpen(false)
   }, [open])
   const create = useAction(
     () =>
       api("POST", "/envs", {
         query: { project },
-        body: { slug: f.slug, name: f.name.trim(), protected: isProtected },
+        body: { slug: f.slug, name: f.name.trim(), protected: !isOpen },
       }),
     {
       invalidate: [keys.envs(project)],
@@ -324,32 +319,30 @@ export function NewEnvDialog({
             placeholder="staging"
           />
           <FieldDescription>
-            Personal environments work well too, e.g. one named after you for
-            your own local overrides.
+            For a shared environment like staging. Everyone already gets their
+            own private one.
           </FieldDescription>
         </Field>
-        {me.data?.is_admin && (
-          <Field orientation="horizontal">
-            <Switch
-              id="env-protected"
-              checked={isProtected}
-              onCheckedChange={setProtected}
-            />
-            <div className="flex flex-col gap-0.5">
-              <FieldLabel htmlFor="env-protected">Protected</FieldLabel>
-              <FieldDescription>
-                Only admins and people given access to this environment directly
-                can see it.
-              </FieldDescription>
-            </div>
-          </Field>
-        )}
+        <Field orientation="horizontal">
+          <Switch id="env-open" checked={isOpen} onCheckedChange={setIsOpen} />
+          <div className="flex flex-col gap-0.5">
+            <FieldLabel htmlFor="env-open">Open to the project</FieldLabel>
+            <FieldDescription>
+              Everyone with access to the project can use it. Off: only project
+              admins and people you grant it to.
+            </FieldDescription>
+          </div>
+        </Field>
       </FieldGroup>
     </FormDialog>
   )
 }
 
-const NAME_HINTS = ["root.env", "api.env", "web.env", "mcp.json"]
+const NAME_HINTS: Record<FileKind, string[]> = {
+  file: ["root.env", "api.env", "web.env"],
+  mcp: ["mcp"],
+}
+const MCP_FILE_RE = /(^|\/)(\.mcp\.json|mcp_config\.json|opencode\.json)$/
 
 export function NewFileDialog({
   open,
@@ -360,6 +353,7 @@ export function NewFileDialog({
 }: DialogProps & { project: string; env: string; initial?: File | null }) {
   const [, navigate] = useLocation()
   const [name, setName] = React.useState("")
+  const [kind, setKind] = React.useState<FileKind>("file")
   const [content, setContent] = React.useState("")
   const [upload, setUpload] = React.useState<{
     name: string
@@ -369,6 +363,12 @@ export function NewFileDialog({
 
   const pick = React.useCallback(async (file: File) => {
     const bytes = new Uint8Array(await file.arrayBuffer())
+    if (MCP_FILE_RE.test(file.name)) {
+      setKind("mcp")
+      setContent(new TextDecoder().decode(bytes))
+      setName((n) => n || "mcp")
+      return
+    }
     setUpload({ name: file.name, bytes })
     setName(
       (n) =>
@@ -379,6 +379,7 @@ export function NewFileDialog({
   React.useEffect(() => {
     if (open) {
       setName("")
+      setKind("file")
       setContent("")
       setUpload(null)
       if (initial) void pick(initial)
@@ -386,15 +387,23 @@ export function NewFileDialog({
   }, [open, initial, pick])
 
   const create = useAction(
-    () =>
-      api("PUT", "/file", {
+    async () => {
+      const body =
+        kind === "mcp"
+          ? encodeContent(serializeMcp(importMcp(content)))
+          : upload
+            ? encodeBytes(upload.bytes)
+            : encodeContent(content)
+      return api("PUT", "/file", {
         query: { project, env, name: name.trim() },
         body: {
-          content: upload ? encodeBytes(upload.bytes) : encodeContent(content),
+          content: body,
           base_version: 0,
+          kind,
           message: "created in the web UI",
         },
-      }),
+      })
+    },
     {
       invalidate: [keys.files(project, env)],
       success: "File saved",
@@ -409,8 +418,12 @@ export function NewFileDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Add a file"
-      description="Paste the contents or upload a file. It's encrypted before it's stored."
+      title={kind === "mcp" ? "Add MCP servers" : "Add a file"}
+      description={
+        kind === "mcp"
+          ? "Keep MCP servers once and pull them as .mcp.json, Codex, Antigravity or OpenCode config. They're encrypted before they're stored."
+          : "Paste the contents or upload a file. It's encrypted before it's stored."
+      }
       submitLabel="Save file"
       busy={create.isPending}
       disabled={!name.trim()}
@@ -418,6 +431,30 @@ export function NewFileDialog({
       className="sm:max-w-xl"
     >
       <FieldGroup>
+        <ToggleGroup
+          type="single"
+          value={kind}
+          onValueChange={(v) => {
+            if (!v) return
+            const next = v as FileKind
+            setKind(next)
+            setUpload(null)
+            setName((n) =>
+              !n || NAME_HINTS[kind].includes(n) ? NAME_HINTS[next][0]! : n
+            )
+          }}
+          variant="outline"
+          className="w-full"
+        >
+          <ToggleGroupItem value="file" className="flex-1">
+            <FileTextIcon />
+            File
+          </ToggleGroupItem>
+          <ToggleGroupItem value="mcp" className="flex-1">
+            <PlugIcon />
+            MCP servers
+          </ToggleGroupItem>
+        </ToggleGroup>
         <Field>
           <FieldLabel htmlFor="file-name">Name in envslot</FieldLabel>
           <Input
@@ -429,7 +466,7 @@ export function NewFileDialog({
             autoFocus
           />
           <div className="flex flex-wrap gap-1.5">
-            {NAME_HINTS.map((n) => (
+            {NAME_HINTS[kind].map((n) => (
               <button
                 type="button"
                 key={n}
@@ -441,8 +478,9 @@ export function NewFileDialog({
             ))}
           </div>
           <FieldDescription>
-            Your repo's envslot.toml maps local paths like apps/api/.env to
-            these names.
+            {kind === "mcp"
+              ? "The [mcp] section of your repo's envslot.toml points to this name."
+              : "Your repo's envslot.toml maps local paths like apps/api/.env to these names."}
           </FieldDescription>
         </Field>
         {upload ? (
@@ -462,7 +500,9 @@ export function NewFileDialog({
         ) : (
           <Field>
             <div className="flex items-center justify-between">
-              <FieldLabel htmlFor="file-content">Contents</FieldLabel>
+              <FieldLabel htmlFor="file-content">
+                {kind === "mcp" ? "Start from (optional)" : "Contents"}
+              </FieldLabel>
               <button
                 type="button"
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
@@ -476,7 +516,11 @@ export function NewFileDialog({
               value={content}
               onChange={(e) => setContent(e.target.value)}
               className="min-h-48 font-mono text-[13px]"
-              placeholder={"DATABASE_URL=postgres://…\nAPI_KEY=…"}
+              placeholder={
+                kind === "mcp"
+                  ? "Paste a .mcp.json, mcp_config.json or opencode.json, or leave empty to add servers one by one."
+                  : "DATABASE_URL=postgres://…\nAPI_KEY=…"
+              }
               spellCheck={false}
             />
           </Field>
@@ -581,7 +625,7 @@ export function GrantDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={title}
-      description="Admins can already see everything. Access to a group or project covers every unprotected environment in it."
+      description="Admins can already see everything. Access to a group or project gives each person their own environment and covers every environment that isn't protected."
       submitLabel="Give access"
       busy={grant.isPending}
       disabled={!user || !chosen}

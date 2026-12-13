@@ -5,8 +5,10 @@ import {
   Settings2Icon,
   ShieldCheckIcon,
   TerminalIcon,
+  UserIcon,
+  UserPlusIcon,
 } from "lucide-react"
-import { Link, Redirect, useParams } from "wouter"
+import { Link, Redirect, useLocation, useParams } from "wouter"
 import { ProjectAvatar } from "@/components/app/avatars"
 import { RoleBadge } from "@/components/app/badges"
 import { CopyButton } from "@/components/app/copy-button"
@@ -28,8 +30,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { ApiError } from "@/lib/api"
-import { useEnvs, useFiles, useMe, useProject } from "@/lib/queries"
+import { ApiError, api } from "@/lib/api"
+import { useAction } from "@/lib/mutate"
+import { keys, useEnvs, useFiles, useMe, useProject } from "@/lib/queries"
 import {
   envUrl,
   groupUrl,
@@ -67,6 +70,7 @@ function TabLink({
 
 function pickDefaultEnv(envs: Env[]) {
   return (
+    envs.find((e) => e.mine) ??
     envs.find((e) => e.slug === "development") ??
     envs.find((e) => !e.protected) ??
     envs[0]
@@ -87,6 +91,19 @@ function ProjectRouteView({ route }: { route: ProjectRoute }) {
   const envs = useEnvs(route.path)
   const [newEnv, setNewEnv] = React.useState(false)
   const [connect, setConnect] = React.useState(false)
+  const [, navigate] = useLocation()
+  const createMine = useAction(
+    () =>
+      api<{ slug: string }>("POST", "/envs/personal", {
+        query: { project: route.path },
+        body: {},
+      }),
+    {
+      invalidate: [keys.envs(route.path)],
+      success: "Created your own environment",
+      onSuccess: (r) => navigate(envUrl(route.path, r.slug)),
+    }
+  )
   const envSlug =
     route.view === "env" || route.view === "file" ? route.env : undefined
   const files = useFiles(
@@ -140,10 +157,33 @@ function ProjectRouteView({ route }: { route: ProjectRoute }) {
             href={envUrl(route.path, e.slug)}
             active={e.slug === envSlug}
           >
-            {!!e.protected && <LockIcon className="text-warning" />}
-            {e.name}
+            {e.owner ? (
+              <UserIcon />
+            ) : (
+              !!e.protected && <LockIcon className="text-warning" />
+            )}
+            {e.mine ? `${e.name} (you)` : e.name}
           </TabLink>
         ))}
+        {!envs.data.some((e) => e.mine) && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="ml-1 shrink-0"
+                disabled={createMine.isPending}
+                onClick={() => createMine.mutate()}
+                aria-label="Create my environment"
+              >
+                <UserPlusIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              Create your own environment, private to you
+            </TooltipContent>
+          </Tooltip>
+        )}
         {canCreateEnv && (
           <Tooltip>
             <TooltipTrigger asChild>

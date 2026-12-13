@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -148,27 +149,65 @@ func projectCmd() *cobra.Command {
 
 func envCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "env", Short: "Manage environments of a project (uses --project or envslot.toml)"}
-	var name string
-	var protected bool
+	var name, forUser, copyFrom string
+	var open bool
 	create := &cobra.Command{
-		Use: "create <slug>", Short: "Create an environment", Args: cobra.ExactArgs(1),
+		Use:   "create [slug]",
+		Short: "Create an environment, or someone's own environment with --for",
+		Long: `Create a shared environment. New environments are protected: only project admins and people granted the
+environment directly can see it, unless you pass --open to let everyone on the project use it.
+
+With --for, create a user's own environment instead. It's named after them and only they (and server admins)
+can see it. --copy-from fills it with the current files of another environment, so their first pull works.
+People get their own environment automatically the first time they pull or push without an env set.`,
+		Example: `  envslot env create staging
+  envslot env create preview --open
+  envslot env create --for sam --copy-from development`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: api(true, func(c *ctx, args []string) error {
-			if err := c.client.Do("POST", "/envs", url.Values{"project": {c.project}}, map[string]any{"slug": args[0], "name": name, "protected": protected}, nil); err != nil {
+			if forUser != "" || copyFrom != "" {
+				if len(args) > 0 || open || forUser == "" {
+					return errors.New("--for takes no slug or --open; personal environments are named after the user (use --copy-from with --for)")
+				}
+				var res struct {
+					Slug, Owner string
+					Created     bool
+					Copied      int
+				}
+				if err := c.client.Do("POST", "/envs/personal", url.Values{"project": {c.project}}, map[string]any{"user": forUser, "copy_from": copyFrom}, &res); err != nil {
+					return err
+				}
+				if !res.Created {
+					return ok("%s already has %s:%s", res.Owner, c.project, res.Slug)
+				}
+				extra := ""
+				if copyFrom != "" {
+					extra = fmt.Sprintf(", with %d files copied from %s", res.Copied, copyFrom)
+				}
+				return ok("Created %s:%s for %s%s. They get it by default when they pull.", c.project, res.Slug, res.Owner, extra)
+			}
+			if len(args) == 0 {
+				return errors.New("give the environment a slug, or use --for <user>")
+			}
+			if err := c.client.Do("POST", "/envs", url.Values{"project": {c.project}}, map[string]any{"slug": args[0], "name": name, "protected": !open}, nil); err != nil {
 				return err
 			}
-			extra := ""
-			if protected {
-				extra = " (protected)"
+			if open {
+				return ok("Created %s:%s, open to everyone on the project", c.project, args[0])
 			}
-			return ok("Created %s:%s%s", c.project, args[0], extra)
+			return ok("Created %s:%s (protected: grant access with `envslot grant <user> environment %s:%s read`)", c.project, args[0], c.project, args[0])
 		}),
 	}
 	create.Flags().StringVar(&name, "name", "", "display name")
-	create.Flags().BoolVar(&protected, "protected", false, "only users granted on this environment directly can access it (admin)")
+	create.Flags().BoolVar(&open, "open", false, "let everyone with access to the project use it")
+	create.Flags().Bool("protected", true, "")
+	_ = create.Flags().MarkHidden("protected")
+	create.Flags().StringVar(&forUser, "for", "", "create this user's own environment")
+	create.Flags().StringVar(&copyFrom, "copy-from", "", "with --for: copy the files of this environment into it")
 
 	var off bool
 	protect := &cobra.Command{
-		Use: "protect <slug>", Short: "Mark an environment protected (admin); --off to unprotect", Args: cobra.ExactArgs(1),
+		Use: "protect <slug>", Short: "Protect an environment (only project admins and direct grants); --off opens it to the project", Args: cobra.ExactArgs(1),
 		RunE: api(true, func(c *ctx, args []string) error {
 			if err := c.client.Do("PATCH", "/env", url.Values{"project": {c.project}, "env": {args[0]}}, map[string]any{"protected": !off}, nil); err != nil {
 				return err
@@ -185,17 +224,24 @@ func envCmd() *cobra.Command {
 				var envs []struct {
 					Slug, Name, Role string
 					Protected        int
+					Owner            *string
+					Mine             bool
 				}
 				if err := c.client.Do("GET", "/envs", url.Values{"project": {c.project}}, nil, &envs); err != nil {
 					return err
 				}
-				w := table("SLUG", "NAME", "PROTECTED", "YOUR ROLE")
+				w := table("SLUG", "ACCESS", "YOUR ROLE")
 				for _, e := range envs {
-					p := ""
-					if e.Protected == 1 {
-						p = "yes"
+					access := "open to the project"
+					switch {
+					case e.Mine:
+						access = "yours"
+					case e.Owner != nil:
+						access = "personal (" + *e.Owner + ")"
+					case e.Protected == 1:
+						access = "protected"
 					}
-					row(w, e.Slug, e.Name, p, e.Role)
+					row(w, e.Slug, access, e.Role)
 				}
 				return w.Flush()
 			}),

@@ -123,7 +123,7 @@ export function GroupPage() {
                 Access
               </span>
             }
-            description="People listed here get their role on every project in this group, except protected environments."
+            description="People listed here get their role on every project in this group: their own environment there, plus every environment that isn't protected."
             actions={
               <Button
                 variant="outline"

@@ -1,9 +1,9 @@
 ---
 title: Working with collaborators
-description: Add people to envslot, give them access to development, and keep production to yourself.
+description: Add people to envslot, give each of them their own environment, and decide who sees development and production.
 ---
 
-This guide walks through the most common setup: you own a project, and you want someone else to be able to pull and push its development files without ever seeing production. You'll need to be an admin. Everything here can be done from the CLI, as shown, or from the **Users** and **Access** pages in the web UI.
+This guide walks through the most common setup: you own a project, and you want someone else to work on it with their own values, and maybe the shared development files, without ever seeing production. You'll need to be an admin. Everything here can be done from the CLI, as shown, or from the **Users** and **Access** pages in the web UI.
 
 ## Adding a user
 
@@ -19,33 +19,37 @@ At this point Sam can log in, but sees nothing. New users have no access until y
 
 ## Granting access to a project
 
-Give Sam write access to the `acme/web` project:
+Give Sam access to the `acme/web` project:
 
 ```sh
-envslot grant sam project acme/web write
+envslot grant sam project acme/web read
 ```
 
-A role on a project applies to all of its environments, so Sam can now pull and push `development`, `staging`, and any other environment of `acme/web`, except the protected ones. The three roles are:
+That gives them a [personal environment](/guides/personal-environments/) in the project, private to them, which `envslot pull` and `envslot push` use by default. To fill it with working values before their first pull, copy a shared environment into it:
+
+```sh
+envslot env create --for sam --copy-from development -p acme/web
+```
+
+The role on the project also applies to every environment that isn't protected. The three roles are:
 
 - `read` lets them list environments, pull files and view history.
 - `write` also lets them push, edit, restore and delete files.
-- `admin` also lets them create new environments in the project.
+- `admin` also lets them create environments in the project, and see the protected ones.
 
-## Keeping production private
+## Shared environments
 
-If you created `production` with `--protected`, there's nothing more to do. Protected environments ignore roles granted on the project or group. Sam's `write` on `acme/web` doesn't reach `acme/web:production`. From Sam's side it doesn't even exist: it's missing from `envslot env ls`, and asking for it returns "not found".
+New environments are protected, so `development` and `production` stay out of Sam's reach. A role on the project or group doesn't reach a protected environment, unless that role is `admin`. From Sam's side they don't even exist: they're missing from `envslot env ls`, and asking for them returns "not found".
 
-If you forgot, protect it now:
-
-```sh
-envslot env protect production -p acme/web
-```
-
-When someone does need production, grant it on the environment itself:
+When they need one, grant it on the environment itself:
 
 ```sh
-envslot grant sam environment acme/web:production read
+envslot grant sam environment acme/web:development write
 ```
+
+They then use it with `-e development`, or set `env = "development"` in their `envslot.local.toml`.
+
+To let everyone on the project use an environment without separate grants, create it with `--open`, or open an existing one with `envslot env protect development --off`.
 
 ## Seeing who has access
 
@@ -56,9 +60,9 @@ envslot grants --user sam
 ```
 
 ```
-USER    SCOPE        TARGET               ROLE
-sam  environment  acme/web:production  read
-sam  project      acme/web             write
+USER    SCOPE        TARGET                ROLE
+sam  environment  acme/web:development  write
+sam  project      acme/web              read
 ```
 
 In the web UI, the project's **Access** tab lists everyone who can reach it and through which grant, and lets you change roles in place.
@@ -68,7 +72,7 @@ In the web UI, the project's **Access** tab lists everyone who can reach it and 
 To take back a single grant:
 
 ```sh
-envslot revoke sam environment acme/web:production
+envslot revoke sam environment acme/web:development
 ```
 
 When someone leaves entirely, disable their account instead:
@@ -87,4 +91,4 @@ If you want someone to share the work of managing users and access, make them an
 envslot user promote alex
 ```
 
-Admins can see and change everything, including protected environments, so keep the list short. If you only want someone to manage projects within one area, a group admin role is usually a better fit. See [Organizing with groups](/guides/groups/).
+Admins can see and change everything, including protected and personal environments, so keep the list short. If you only want someone to manage projects within one area, a group admin role is usually a better fit. See [Organizing with groups](/guides/groups/).
