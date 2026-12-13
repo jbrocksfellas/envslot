@@ -1,0 +1,27 @@
+:root { --pico-font-size: 95%; }
+header.container nav { border-bottom: 1px solid var(--pico-muted-border-color); margin-bottom: 1rem; }
+.brand strong { letter-spacing: .03em; }
+form.inline { display: inline; margin: 0; }
+form.inline button, button.small, a.small[role=button] { padding: .2rem .6rem; font-size: .85rem; margin: 0; width: auto; }
+.flash { padding: .6rem .9rem; border-radius: var(--pico-border-radius); }
+.flash.ok { background: color-mix(in srgb, var(--pico-ins-color) 18%, transparent); }
+.flash.err { background: color-mix(in srgb, var(--pico-del-color) 22%, transparent); }
+.badge { display: inline-block; font-size: .72rem; padding: .05rem .45rem; border-radius: 1rem; border: 1px solid var(--pico-muted-border-color); color: var(--pico-muted-color); vertical-align: middle; }
+.badge.protected { border-color: var(--pico-del-color); color: var(--pico-del-color); }
+.badge.admin { border-color: var(--pico-primary); color: var(--pico-primary); }
+.badge.write { border-color: var(--pico-ins-color); color: var(--pico-ins-color); }
+.muted { color: var(--pico-muted-color); }
+.grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; }
+.grid-cards article { margin: 0; }
+.row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.row > * { margin-bottom: 0; }
+.actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+pre.content, textarea.content { font-family: var(--pico-font-family-monospace); font-size: .85rem; white-space: pre; overflow: auto; max-height: 60vh; }
+textarea.content { min-height: 18rem; }
+.diff { font-family: var(--pico-font-family-monospace); font-size: .82rem; white-space: pre; overflow: auto; padding: .5rem; }
+.diff .add { background: color-mix(in srgb, var(--pico-ins-color) 20%, transparent); display: block; }
+.diff .del { background: color-mix(in srgb, var(--pico-del-color) 20%, transparent); display: block; }
+.diff .ctx { display: block; color: var(--pico-muted-color); }
+.secret-token { font-family: var(--pico-font-family-monospace); word-break: break-all; padding: .6rem; border: 1px dashed var(--pico-primary); }
+details.danger summary { color: var(--pico-del-color); }
+table td, table th { vertical-align: middle; }

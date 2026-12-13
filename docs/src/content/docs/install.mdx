@@ -1,0 +1,104 @@
+---
+title: Install
+description: Build the envslot CLI for Linux, macOS or Windows.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+envslot has two parts: a server you host once, and a CLI you install on every machine that needs files. This page covers the CLI. For the server, see the [Docker](/guides/docker/) or [Cloudflare](/guides/cloudflare/) guides.
+
+## Building the CLI
+
+There are no prebuilt binaries yet, so you'll need to build it from source with Go 1.26 or later. From the root of the repository:
+
+```sh
+make cli
+```
+
+This produces a single static binary at `dist/envslot` for the machine you're on. It has no runtime dependencies, so you can copy it anywhere.
+
+To build for every supported platform at once:
+
+```sh
+make cli-all
+```
+
+That writes Linux, macOS and Windows binaries for both amd64 and arm64 into `dist/`.
+
+## Putting it on your PATH
+
+<Tabs syncKey="os">
+<TabItem label="Linux">
+
+```sh
+install -m 0755 dist/envslot-linux-amd64 ~/.local/bin/envslot
+```
+
+</TabItem>
+<TabItem label="macOS">
+
+```sh
+install -m 0755 dist/envslot-darwin-arm64 /usr/local/bin/envslot
+```
+
+Use `envslot-darwin-amd64` on Intel Macs. If you copied the binary from another machine and macOS refuses to run it, clear the quarantine flag with `xattr -d com.apple.quarantine /usr/local/bin/envslot`.
+
+</TabItem>
+<TabItem label="Windows">
+
+Copy the binary to a folder of your own, rename it to `envslot.exe`, and add that folder to your `PATH`:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\bin"
+Copy-Item dist\envslot-windows-amd64.exe "$env:USERPROFILE\bin\envslot.exe"
+[Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:USERPROFILE\bin", "User")
+```
+
+</TabItem>
+</Tabs>
+
+You can check that it works by running `envslot --version`.
+
+## Logging in
+
+Point the CLI at your server:
+
+```sh
+envslot login https://envslot.example.com
+```
+
+This opens the server's web UI in your browser and shows a short code, which also appears in your terminal. If you're not already logged in to the web UI, log in first. Check that the codes match, click **Approve**, and the CLI picks up its token a moment later.
+
+On a machine without a browser, such as a VM you reach over SSH, the CLI can't open one, so it prints the link instead:
+
+```
+Open this link in a browser where you can log in to envslot:
+
+  http://192.168.1.50:8080/device?code=HPFW-XCTH
+
+Check that it shows the code HPFW-XCTH, then approve. Waiting… (Ctrl+C to cancel)
+```
+
+Open it on your laptop or phone and approve it there. The request expires after ten minutes. Pass `--no-browser` to always get the link.
+
+If you'd rather type a username and password, or you're logging in from a script, use `--password`:
+
+```sh
+envslot login https://envslot.example.com --password -u alice
+```
+
+If you leave out `http://` or `https://`, the CLI picks one for you. Addresses on your own network, such as `localhost`, `192.168.1.50:8080`, a Tailscale `100.x` address or a `.local` name, get `http://`, since self-hosted servers there usually run without TLS. Anything else gets `https://`. Type the scheme yourself to override it.
+
+Once you're logged in, the CLI stores its token in the system keyring: Keychain on macOS, Credential Manager on Windows, and the Secret Service (GNOME Keyring or KWallet) on Linux. Headless servers often have no keyring. In that case the token goes into `~/.config/envslot/credentials.json`, readable only by you. Set `ENVSLOT_NO_KEYRING=1` if you'd rather always use the file.
+
+You can log in to more than one server. The most recent login becomes the default, and a repo can pin a particular server in its [`envslot.toml`](/reference/envslot-toml/). For servers and CI pipelines, don't log in at all. Use a machine token instead, as described in [Deploying to servers & CI](/guides/servers-and-ci/).
+
+## Shell completion
+
+The CLI can generate completion scripts for bash, zsh, fish and PowerShell:
+
+```sh
+envslot completion bash > ~/.local/share/bash-completion/completions/envslot
+envslot completion zsh > "${fpath[1]}/_envslot"
+envslot completion fish > ~/.config/fish/completions/envslot.fish
+```

@@ -1,0 +1,16 @@
+name = "envslot"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "envslot"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Secrets (set with `wrangler secret put <NAME>`):
+#   ENVSLOT_MASTER_KEY   32 random bytes, base64 (openssl rand -base64 32)
+#   ENVSLOT_SETUP_TOKEN  any long random string, used once to create the first admin

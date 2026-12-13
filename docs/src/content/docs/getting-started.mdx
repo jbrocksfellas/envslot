@@ -1,0 +1,163 @@
+---
+title: Getting Started
+description: Run envslot locally, store a few files, and pull them into a repo.
+---
+
+This tutorial will get you up and running with a local envslot server. You'll create a project, upload a `.env` and a `.mcp.json`, and then pull them back into a fresh copy of a repo.
+
+By the end you'll know how `init`, `push`, `pull` and `status` fit together. It assumes you're comfortable on the command line and have cloned the envslot repository. You'll need [Bun](https://bun.sh) to run the server and [Go](https://go.dev) to build the CLI. It should take about 10 minutes.
+
+## Starting a server
+
+From the root of the envslot repository, start a development server:
+
+```sh
+make server-dev
+```
+
+You should see it apply the database migrations and start listening:
+
+```
+[envslot] applied migrations: 0001_init.sql
+[envslot] generated a new master key at …/server/data/master.key. Back it up: …
+[envslot] no users yet: open http://localhost:8080/setup and enter ENVSLOT_SETUP_TOKEN
+[envslot] listening on http://0.0.0.0:8080 (db: …/server/data/envslot.db)
+```
+
+The server keeps everything in `server/data/`. That's fine for a tutorial, but for anything real you'll want to follow one of the hosting guides instead, such as [Docker](/guides/docker/).
+
+Open `http://localhost:8080/setup` in a browser. A new server has no users, so the first thing to do is create an admin. Enter the setup token, which is `dev-setup` for the development server, and choose a username and a password.
+
+## Installing the CLI
+
+In a second terminal, build the CLI and put it somewhere on your `PATH`:
+
+```sh
+make cli
+cp dist/envslot ~/.local/bin/
+```
+
+Then log in to your server:
+
+```sh
+envslot login localhost:8080
+```
+
+Your browser opens on the server's web UI with a short code, the same one the CLI prints. Click **Approve**, and the CLI stores a token in your system keyring so you don't have to log in again:
+
+```
+Logged in to http://localhost:8080 as owner (admin). Token stored in system keyring.
+```
+
+## Creating a project
+
+envslot organizes files into projects, and each project has one or more environments. Projects can also live in a group, which is handy once you have more than a few. Let's create a group called `acme` with a `web` project in it:
+
+```sh
+envslot group create acme --name "Acme Corp"
+envslot project create web --group acme
+```
+
+The project's path is now `acme/web`. Next, give it a `development` environment and a `production` one:
+
+```sh
+envslot env create development -p acme/web
+envslot env create production -p acme/web --protected
+```
+
+We've marked production as protected. That doesn't matter while you're the only user, but it means collaborators will never see it unless you add them to it directly. We'll come back to that in [Working with collaborators](/guides/collaborators/).
+
+## Connecting a repo
+
+Pick any project on your machine, or make a throwaway directory, and add a couple of files to it:
+
+```sh
+mkdir -p ~/tmp/web && cd ~/tmp/web
+echo "DATABASE_URL=postgres://localhost/web" > .env
+echo '{ "mcpServers": {} }' > .mcp.json
+```
+
+Now tell envslot where these files belong:
+
+```sh
+envslot init --project acme/web --env development \
+  --file .env=root.env \
+  --file .mcp.json=mcp.json
+```
+
+This writes an `envslot.toml` and adds the two files to `.gitignore`. Each line under `[files]` maps a path in the repo to a file name in envslot:
+
+```toml title="envslot.toml"
+project = "acme/web"
+env = "development"
+
+[files]
+".env" = "root.env"
+".mcp.json" = "mcp.json"
+```
+
+`envslot.toml` doesn't contain any secrets, so commit it alongside your code.
+
+## Pushing your files
+
+Upload the two files:
+
+```sh
+envslot push -m "first upload"
+```
+
+You should see both files go up as version 1:
+
+```
+Pushing to acme/web:development on http://localhost:8080
+PATH       FILE      RESULT
+.env       root.env  pushed  v1
+.mcp.json  mcp.json  pushed  v1
+```
+
+If you open the project in the web UI, you'll find both files under the `development` environment, along with their history.
+
+## Pulling them somewhere else
+
+To see the other half, delete the local files and pull them back:
+
+```sh
+rm .env .mcp.json
+envslot pull
+```
+
+```
+Pulling acme/web:development from http://localhost:8080
+PATH       FILE      RESULT
+.env       root.env  wrote   v1
+.mcp.json  mcp.json  wrote   v1
+```
+
+This is what a new laptop or a fresh VM does: clone the repo, run `envslot login` once, and then `envslot pull`.
+
+## Making a change
+
+Edit `.env` and check what envslot thinks of it:
+
+```sh
+echo "REDIS_URL=redis://localhost:6379" >> .env
+envslot status
+```
+
+```
+acme/web:development on http://localhost:8080
+
+PATH       FILE      REMOTE  STATUS
+.env       root.env  v1      local changes → push
+.mcp.json  mcp.json  v1      in sync
+```
+
+Run `envslot push` again and `root.env` becomes version 2. If someone else had pushed a newer version in the meantime, envslot would refuse rather than overwrite their change. [How it works](/how-it-works/#versions-and-conflicts) explains how that's tracked.
+
+## Further reading
+
+You now have the basic loop: `init` once per repo, `push` when you change something, and `pull` everywhere else. From here:
+
+- Host it properly with [Docker](/guides/docker/) or on [Cloudflare](/guides/cloudflare/).
+- Bring in other people with [Working with collaborators](/guides/collaborators/).
+- Give a server its own limited access with [Deploying to servers & CI](/guides/servers-and-ci/).

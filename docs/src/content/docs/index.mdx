@@ -1,0 +1,26 @@
+---
+title: envslot
+description: Self-hosted sync for .env files, .mcp.json and other config files that don't belong in git.
+template: splash
+hero:
+  tagline: Stop pasting .env files into chat. Keep them in one place you host, and pull them into any repo on any machine.
+  actions:
+    - text: Get started
+      link: /getting-started/
+      icon: right-arrow
+    - text: How it works
+      link: /how-it-works/
+      variant: minimal
+---
+
+## Whole files, not just variables
+
+envslot stores files as they are: `.env`, `.mcp.json`, a certificate, a YAML config. A small `envslot.toml` in each repo says where each one goes, and `envslot pull` puts them there.
+
+## Production stays yours
+
+Give collaborators access to development without thinking about production. Protected environments only open to people you add by name.
+
+## Free to run
+
+Deploy it to Cloudflare Workers on the free plan, or run a single container with a SQLite file on your NAS. There's nothing else to look after.

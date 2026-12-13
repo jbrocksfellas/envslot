@@ -1,0 +1,181 @@
+# envslot
+
+Self-hosted secrets and config-file sync for developers. Store `.env`, `.mcp.json`, and any other config file per project and environment, then put them in the right places in a repo with one command:
+
+```sh
+envslot pull          # writes .env, apps/api/.env, .mcp.json … where envslot.toml says
+envslot push          # uploads your local changes as new versions
+```
+
+- **Groups → Projects → Environments → Files.** Example: `acme/web:production/root.env`.
+- **Simple permissions.** Grant read, write or admin on a group, project or environment. **Protected** environments (e.g. production) ignore inherited grants, so collaborators can't see them unless you grant that environment directly.
+- **Encrypted at rest.** Each environment has its own AES-256-GCM key, wrapped by a master key.
+- **Versioned.** Every push creates a version, with history, diffs, restore, and conflict detection when two people edit the same file.
+- **Runs anywhere.** One codebase runs on **Cloudflare Workers + D1** (free tier) or in a **Docker container** with SQLite (any VM or home server).
+- **One CLI binary** for Linux, macOS and Windows. **Web UI** for browsing, editing and managing access.
+
+```
+server/   TypeScript + Hono. src/worker.ts (Cloudflare) and src/bun.ts (Docker/Bun) share src/core.ts
+cli/      Go + Cobra, single static binary
+```
+
+---
+
+## 1. Run the server
+
+### Option A: Docker
+
+```sh
+export ENVSLOT_MASTER_KEY=$(openssl rand -base64 32)   # store a copy in your password manager
+export ENVSLOT_SETUP_TOKEN=$(openssl rand -hex 16)
+docker compose up -d --build
+```
+
+Open `http://<host>:8080/setup`, enter the setup token, and create the first admin.
+
+Put it behind TLS (Caddy, Traefik or nginx) before using it over the internet, and set `ENVSLOT_TRUST_PROXY=1`.
+
+| Variable | Default | |
+|---|---|---|
+| `ENVSLOT_MASTER_KEY` | generated in `/data/master.key` | 32 bytes, base64. **Losing it means losing every stored file.** |
+| `ENVSLOT_SETUP_TOKEN` | — | Required to create the first admin at `/setup`. |
+| `ENVSLOT_DATA_DIR` | `/data` | SQLite database (and the generated key, if any). |
+| `ENVSLOT_TRUST_PROXY` | `0` | Use `X-Forwarded-For` for audit-log IPs. |
+| `PORT` | `8080` | |
+
+**Backups:** back up `/data/envslot.db` (SQLite WAL mode, so copy it while stopped or use `sqlite3 envslot.db ".backup out.db"`) **and** the master key, stored separately.
+
+### Option B: Cloudflare Workers + D1 (free)
+
+```sh
+cd server && bun install
+npx wrangler d1 create envslot                  # copy database_id into wrangler.toml
+npx wrangler d1 migrations apply envslot --remote
+openssl rand -base64 32 | npx wrangler secret put ENVSLOT_MASTER_KEY
+openssl rand -hex 16    | tee /dev/tty | npx wrangler secret put ENVSLOT_SETUP_TOKEN
+npx wrangler deploy
+```
+
+Open `https://envslot.<you>.workers.dev/setup`. Static assets are served from `public/` by Workers Assets.
+
+> Free-plan Workers get about 10 ms of CPU per request. Everything except login is far below that. Login hashes the password with PBKDF2 (100k iterations, the Workers maximum). If logins fail with error 1102, set `ENVSLOT_PBKDF2_ITERATIONS` (e.g. `50000`) as a var; existing hashes keep working.
+
+### Local development
+
+```sh
+make server-dev            # http://localhost:8080, setup token "dev-setup"
+cd server && bun run cf:migrate:local && bun run cf:dev   # same app on a local Worker + D1
+```
+
+---
+
+## 2. Install the CLI
+
+```sh
+make cli-all               # dist/envslot-{linux,darwin,windows}-{amd64,arm64}
+```
+
+Copy the right binary onto your `PATH` as `envslot` (`envslot.exe` on Windows). It has no dependencies.
+
+```sh
+envslot login https://envslot.example.com
+```
+
+The token is stored in the OS keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service). On headless servers without a keyring, it falls back to `~/.config/envslot/credentials.json` (mode 0600). Set `ENVSLOT_NO_KEYRING=1` to force the file.
+
+---
+
+## 3. Use it in a repo
+
+```sh
+envslot init --project acme/web --env development \
+  --file .env=root.env --file apps/api/.env=api.env --file .mcp.json=mcp.json
+```
+
+This writes `envslot.toml` (commit it) and adds the mapped files to `.gitignore`:
+
+```toml
+project = "acme/web"
+env = "development"
+
+# local path (relative to this file) = file name in envslot
+[files]
+".env" = "root.env"
+"apps/api/.env" = "api.env"
+".mcp.json" = "mcp.json"
+```
+
+| Command | |
+|---|---|
+| `envslot pull [-e env] [--force] [--dry-run]` | Write every mapped file. Files you've changed locally are skipped unless `--force`. |
+| `envslot push [paths…] [-m note] [--force]` | Upload changed files. Rejected if someone pushed since your last pull, unless `--force`. |
+| `envslot status` | Per file: in sync / local changes / remote changed / conflict. |
+| `envslot ls`, `cat <name>`, `history <name>` | Inspect what's stored. |
+
+**Choosing the environment**, highest priority first: `--env` flag, then `$ENVSLOT_ENV`, then `envslot.local.toml` (gitignored, per person), then `envslot.toml`. For a personal environment:
+
+```sh
+echo 'env = "sam"' > envslot.local.toml
+```
+
+**Servers and CI:** create a machine token limited to one environment, then use environment variables instead of `login`:
+
+```sh
+envslot token create prod-vm-1 -p acme/web -e production --role read
+# on the VM:
+export ENVSLOT_SERVER=https://envslot.example.com ENVSLOT_TOKEN=esm_…
+envslot pull -e production
+```
+
+---
+
+## 4. Groups, environments and access
+
+```sh
+envslot group create acme --name "Acme Corp"
+envslot project create web --group acme
+envslot env create development -p acme/web
+envslot env create production  -p acme/web --protected
+envslot user create sam
+envslot grant sam project acme/web write                   # dev + other unprotected envs
+envslot grant sam environment acme/web:production read     # explicit, because production is protected
+envslot project move acme/web --group other                   # path becomes other/web
+```
+
+All of this can also be done in the web UI under **Projects**, **Users** and **Access**.
+
+How access is decided for an environment:
+
+1. **Admins** can do everything.
+2. **Protected environment:** only a grant on *that environment* counts.
+3. **Otherwise:** the highest of the user's grants on the environment, its project, and the project's group.
+
+Roles: `read` (pull), `write` (pull and push), `admin` (also create projects in a group or environments in a project). Users, grants, protected flags and deletions are global-admin only. Every login, pull, push, reveal and access change goes to the **Audit** log.
+
+---
+
+## Security notes
+
+- Server-side encryption: the server can decrypt (so the web UI can show and diff files). It protects the database file, backups and D1 storage, not a compromised server. Keep the master key out of the data volume in production.
+- Web sessions use `HttpOnly`, `SameSite=Lax` cookies with an Origin check on every form post. The API uses bearer tokens, stored server-side only as SHA-256 hashes.
+- Changing a password, or disabling a user, revokes their other sessions and tokens.
+- There is no login rate limiting yet. Put the server behind a proxy or Cloudflare rate-limiting rule if it's exposed publicly.
+
+## Docs
+
+Full documentation lives in `docs/`, built with [Astro Starlight](https://starlight.astro.build):
+
+```sh
+make docs-dev     # http://localhost:4321, regenerates the CLI reference first
+make docs-build   # static site in docs/dist
+cd docs && npm run deploy   # Cloudflare Pages → https://envslot.pages.dev
+```
+
+The CLI reference (`docs/src/content/docs/reference/cli/`) is generated from the Cobra commands by `make docs-cli`. Don't edit those files by hand.
+
+## Tests
+
+```sh
+make test   # server unit/API tests + typecheck, Go vet + tests
+make e2e    # real Bun server + real CLI: setup, grants, protected envs, conflicts, machine tokens
+```

@@ -1,0 +1,20 @@
+:root {
+	--sl-color-accent-low: #0b2a3d;
+	--sl-color-accent: #0172ad;
+	--sl-color-accent-high: #9fd8f7;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #cdeaf9;
+	--sl-color-accent: #0172ad;
+	--sl-color-accent-high: #063b5a;
+}
+
+.sl-markdown-content :is(h2, h3, h4) > code {
+	font-size: 0.8em;
+	background: none;
+	border: none;
+	padding: 0;
+}
+.sl-markdown-content h3:has(> code:only-child) {
+	font-size: var(--sl-text-xl);
+}

@@ -1,0 +1,11 @@
+server/node_modules/
+server/data/
+server/.wrangler/
+server/.dev.vars
+data/
+dist/
+.env
+docs/node_modules/
+docs/dist/
+docs/.astro/
+docs/.wrangler/

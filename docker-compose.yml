@@ -1,0 +1,25 @@
+services:
+  envslot:
+    build: ./server
+    image: envslot-server:latest
+    container_name: envslot
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # 32 random bytes, base64: `openssl rand -base64 32`. Keep a copy somewhere safe;
+      # without it nothing stored can be decrypted. If unset, one is generated in /data/master.key.
+      ENVSLOT_MASTER_KEY: ${ENVSLOT_MASTER_KEY:-}
+      # Used once at /setup to create the first admin.
+      ENVSLOT_SETUP_TOKEN: ${ENVSLOT_SETUP_TOKEN:-change-me-to-something-long}
+      # Set to 1 behind a reverse proxy so the audit log records real client IPs.
+      ENVSLOT_TRUST_PROXY: ${ENVSLOT_TRUST_PROXY:-0}
+    volumes:
+      - envslot-data:/data
+    # For a host directory instead of the named volume, use
+    #   volumes: ["/srv/envslot:/data"]
+    # and either chown it to 1000:1000 or run as its owner:
+    # user: "1000:1000"
+
+volumes:
+  envslot-data:
