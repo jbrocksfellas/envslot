@@ -1,7 +1,11 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { AppError, projectPath, type Actor, type Core, type Role, type Scope } from "./core";
 import { b64decode, b64encode } from "./crypto";
+
+const SESSION_COOKIE = "envslot_session";
+const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export type ApiEnv = { Variables: { core: Core; actor: Actor; ip: string } };
 
@@ -30,15 +34,58 @@ export function bearer(c: Context): string {
   return h.toLowerCase().startsWith("bearer ") ? h.slice(7).trim() : "";
 }
 
+function sameOrigin(c: Context): boolean | null {
+  const origin = c.req.header("origin");
+  if (!origin) return c.req.header("sec-fetch-site") === "cross-site" ? false : null;
+  const host = c.req.header("x-forwarded-host") ?? c.req.header("host");
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+const isHttps = (c: Context) => new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
+
+function startSession(c: Context, token: string) {
+  setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure: isHttps(c), sameSite: "Strict", path: "/", maxAge: 7 * 86400 });
+}
+
+const publicUser = (u: { username: string; is_admin: number }) => ({ username: u.username, is_admin: !!u.is_admin });
+
 export function apiRoutes() {
   const api = new Hono<ApiEnv>();
 
+  api.use("*", async (c, next) => {
+    if (UNSAFE.has(c.req.method) && sameOrigin(c) === false) throw new AppError(403, "cross-origin request blocked");
+    await next();
+  });
+
   api.get("/health", (c) => c.json({ ok: true }));
+
+  api.get("/setup", async (c) => c.json({ needs_setup: await c.var.core.needsSetup(), setup_enabled: !!c.var.core.opts.setupToken }));
+
+  api.post("/setup", async (c) => {
+    const b = await body(c);
+    const username = str(b.username, "username");
+    const password = str(b.password, "password", false);
+    await c.var.core.setup(str(b.setup_token, "setup_token"), username, password);
+    const res = await c.var.core.login(username, password, "session", "web", c.var.ip);
+    startSession(c, res.token);
+    return c.json(publicUser(res.user), 201);
+  });
+
+  api.post("/session", async (c) => {
+    const b = await body(c);
+    const res = await c.var.core.login(str(b.username, "username"), str(b.password, "password", false), "session", "web", c.var.ip);
+    startSession(c, res.token);
+    return c.json(publicUser(res.user));
+  });
 
   api.post("/login", async (c) => {
     const b = await body(c);
     const res = await c.var.core.login(str(b.username, "username"), str(b.password, "password"), "cli", str(b.name, "name", false), c.var.ip);
-    return c.json({ token: res.token, user: { username: res.user.username, is_admin: !!res.user.is_admin } });
+    return c.json({ token: res.token, user: publicUser(res.user) });
   });
 
   api.post("/device/start", async (c) => {
@@ -57,12 +104,18 @@ export function apiRoutes() {
     const b = await body(c);
     const res = await c.var.core.pollDeviceLogin(str(b.device_code, "device_code"), c.var.ip);
     if (res.status === "pending") return c.json({ status: "pending" });
-    return c.json({ status: "approved", token: res.token, user: { username: res.user.username, is_admin: !!res.user.is_admin } });
+    return c.json({ status: "approved", token: res.token, user: publicUser(res.user) });
   });
 
   api.use("*", async (c, next) => {
-    const actor = await c.var.core.authenticate(bearer(c), c.var.ip);
-    if (!actor) throw new AppError(401, "not logged in or token expired; run `envslot login`");
+    let raw = bearer(c);
+    const viaCookie = !raw;
+    if (viaCookie) raw = getCookie(c, SESSION_COOKIE) ?? "";
+    const actor = await c.var.core.authenticate(raw, c.var.ip);
+    if (!actor || (viaCookie && actor.token.kind !== "session")) {
+      throw new AppError(401, viaCookie && raw ? "your session has expired; log in again" : "not logged in or token expired; run `envslot login`");
+    }
+    if (viaCookie && UNSAFE.has(c.req.method) && sameOrigin(c) !== true) throw new AppError(403, "cross-origin request blocked");
     c.set("actor", actor);
     await next();
   });
@@ -72,9 +125,25 @@ export function apiRoutes() {
     return c.json({ ok: true });
   });
 
+  api.delete("/session", async (c) => {
+    await c.var.core.logout(c.var.actor);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
   api.get("/me", (c) => {
     const { user, token } = c.var.actor;
-    return c.json({ username: user.username, is_admin: !!user.is_admin, token: { kind: token.kind, name: token.name } });
+    return c.json({ ...publicUser(user), token: { id: token.id, kind: token.kind, name: token.name } });
+  });
+
+  api.get("/device", async (c) => {
+    const r = await c.var.core.deviceRequest(c.var.actor, q(c, "code"));
+    return c.json({ user_code: r.user_code, client_name: r.client_name, client_ip: r.client_ip, created_at: r.created_at, expires_at: r.expires_at });
+  });
+  api.post("/device/answer", async (c) => {
+    const b = await body(c);
+    const r = await c.var.core.answerDeviceRequest(c.var.actor, str(b.code, "code"), b.approve === true);
+    return c.json({ client_name: r.client_name, approved: b.approve === true });
   });
 
   // users
@@ -104,6 +173,19 @@ export function apiRoutes() {
     const b = await body(c);
     return c.json(await c.var.core.createGroup(c.var.actor, str(b.slug, "slug"), str(b.name, "name", false), str(b.description, "description", false)), 201);
   });
+  api.get("/groups/:slug", async (c) => {
+    const core = c.var.core;
+    const g = await core.getGroup(c.var.actor, c.req.param("slug"));
+    return c.json({ ...g, role: await core.roleOnGroup(c.var.actor, g.id) });
+  });
+  api.patch("/groups/:slug", async (c) => {
+    const b = await body(c);
+    await c.var.core.updateGroup(c.var.actor, c.req.param("slug"), {
+      name: typeof b.name === "string" ? b.name.trim() : undefined,
+      description: typeof b.description === "string" ? b.description.trim() : undefined,
+    });
+    return c.json({ ok: true });
+  });
   api.delete("/groups/:slug", async (c) => {
     await c.var.core.deleteGroup(c.var.actor, c.req.param("slug"));
     return c.json({ ok: true });
@@ -120,6 +202,11 @@ export function apiRoutes() {
     const b = await body(c);
     const p = await c.var.core.createProject(c.var.actor, str(b.slug, "slug"), str(b.name, "name", false), str(b.group, "group", false) || null, str(b.description, "description", false));
     return c.json({ ...p, path: projectPath(p) }, 201);
+  });
+  api.get("/project", async (c) => {
+    const core = c.var.core;
+    const p = await core.getProject(c.var.actor, q(c, "project"));
+    return c.json({ ...p, path: projectPath(p), role: await core.roleOnProject(c.var.actor, p) });
   });
   api.patch("/project", async (c) => {
     const b = await body(c);
@@ -185,6 +272,12 @@ export function apiRoutes() {
     if (base !== null && !Number.isInteger(base)) throw new AppError(400, "base_version must be an integer or null");
     const res = await c.var.core.putFile(c.var.actor, q(c, "project"), q(c, "env"), q(c, "name"), content, base, str(b.message, "message", false));
     return c.json(res);
+  });
+  api.post("/file/restore", async (c) => {
+    const b = await body(c);
+    const version = Number(b.version);
+    if (!Number.isInteger(version) || version < 1) throw new AppError(400, "version must be a positive integer");
+    return c.json(await c.var.core.restoreVersion(c.var.actor, q(c, "project"), q(c, "env"), q(c, "name"), version));
   });
   api.delete("/file", async (c) => {
     await c.var.core.deleteFile(c.var.actor, q(c, "project"), q(c, "env"), q(c, "name"));

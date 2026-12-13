@@ -46,5 +46,5 @@ On Cloudflare, apply migrations yourself before deploying the new code:
 
 ```sh
 npx wrangler d1 migrations apply envslot --remote
-npx wrangler deploy
+bun run cf:deploy
 ```

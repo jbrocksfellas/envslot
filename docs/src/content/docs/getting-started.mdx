@@ -9,16 +9,17 @@ By the end you'll know how `init`, `push`, `pull` and `status` fit together. It 
 
 ## Starting a server
 
-From the root of the envslot repository, start a development server:
+From the root of the envslot repository, build the web UI once, then start a development server:
 
 ```sh
+make web
 make server-dev
 ```
 
 You should see it apply the database migrations and start listening:
 
 ```
-[envslot] applied migrations: 0001_init.sql
+[envslot] applied migrations: 0001_init.sql, 0002_device_codes.sql
 [envslot] generated a new master key at …/server/data/master.key. Back it up: …
 [envslot] no users yet: open http://localhost:8080/setup and enter ENVSLOT_SETUP_TOKEN
 [envslot] listening on http://0.0.0.0:8080 (db: …/server/data/envslot.db)

@@ -37,7 +37,9 @@ For reference, this is the compose file:
 ```yaml title="docker-compose.yml"
 services:
   envslot:
-    build: ./server
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     image: envslot-server:latest
     container_name: envslot
     restart: unless-stopped
@@ -59,7 +61,7 @@ volumes:
 If you'd rather not use Compose, build the image and run it directly:
 
 ```sh
-docker build -t envslot-server:latest server
+docker build -f server/Dockerfile -t envslot-server:latest .
 docker run -d --name envslot --restart unless-stopped \
   -p 8080:8080 \
   -e ENVSLOT_MASTER_KEY \

@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, normalize, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, normalize, resolve, sep } from "node:path";
 import type { Server } from "bun";
 import { createApp } from "./app";
 import { Core } from "./core";
@@ -58,21 +58,59 @@ const app = createApp({
   },
 });
 
-const staticRoot = join(root, "public");
+const publicDir = resolve(process.env.ENVSLOT_PUBLIC_DIR ?? join(root, "public"));
+const indexHtml = join(publicDir, "index.html");
+
+function pageHeaders(): Record<string, string> {
+  const file = join(publicDir, "_headers");
+  if (!existsSync(file)) return {};
+  const headers: Record<string, string> = {};
+  let inAll = false;
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (!/^\s/.test(line)) inAll = line.trim() === "/*";
+    else if (inAll && line.includes(":")) {
+      const i = line.indexOf(":");
+      headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    }
+  }
+  return headers;
+}
+let cachedHeaders: Record<string, string> | null = null;
+function securityHeaders() {
+  if (cachedHeaders) return cachedHeaders;
+  const h = pageHeaders();
+  if (Object.keys(h).length) cachedHeaders = h;
+  return h;
+}
+
+function isFile(path: string) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function serveWeb(url: URL): Response {
+  let path = "";
+  try {
+    path = normalize(join(publicDir, decodeURIComponent(url.pathname)));
+  } catch {}
+  if (path.startsWith(publicDir + sep) && !path.endsWith(`${sep}_headers`) && isFile(path)) {
+    const cache = url.pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=3600";
+    return new Response(Bun.file(path), { headers: { ...securityHeaders(), "cache-control": cache } });
+  }
+  if (!isFile(indexHtml)) return new Response("The web UI is not built. Run `make web`.\n", { status: 503 });
+  return new Response(Bun.file(indexHtml), { headers: { ...securityHeaders(), "cache-control": "no-cache" } });
+}
+
 const server = Bun.serve({
   port,
   hostname: process.env.ENVSLOT_HOST ?? "0.0.0.0",
   maxRequestBodySize: 4 * 1024 * 1024,
   async fetch(req: Request, srv: Server<undefined>) {
     const url = new URL(req.url);
-    if (url.pathname.startsWith("/static/")) {
-      const path = normalize(join(staticRoot, url.pathname));
-      if (path.startsWith(staticRoot + "/")) {
-        const file = Bun.file(path);
-        if (await file.exists()) return new Response(file, { headers: { "cache-control": "public, max-age=3600" } });
-      }
-      return new Response("not found", { status: 404 });
-    }
+    if (!url.pathname.startsWith("/api/") && (req.method === "GET" || req.method === "HEAD")) return serveWeb(url);
     return app.fetch(req, { ip: srv.requestIP(req)?.address ?? "" });
   },
 });

@@ -16,6 +16,7 @@ envslot push          # uploads your local changes as new versions
 
 ```
 server/   TypeScript + Hono. src/worker.ts (Cloudflare) and src/bun.ts (Docker/Bun) share src/core.ts
+web/      React + Vite + Tailwind + shadcn/ui, built into server/public
 cli/      Go + Cobra, single static binary
 ```
 
@@ -48,22 +49,24 @@ Put it behind TLS (Caddy, Traefik or nginx) before using it over the internet, a
 ### Option B: Cloudflare Workers + D1 (free)
 
 ```sh
-cd server && bun install
+cd server && bun install && bun install --cwd ../web
 npx wrangler d1 create envslot                  # copy database_id into wrangler.toml
 npx wrangler d1 migrations apply envslot --remote
 openssl rand -base64 32 | npx wrangler secret put ENVSLOT_MASTER_KEY
 openssl rand -hex 16    | tee /dev/tty | npx wrangler secret put ENVSLOT_SETUP_TOKEN
-npx wrangler deploy
+bun run cf:deploy                               # builds the web UI, then wrangler deploy
 ```
 
-Open `https://envslot.<you>.workers.dev/setup`. Static assets are served from `public/` by Workers Assets.
+Open `https://envslot.<you>.workers.dev/setup`. The web UI is served from `public/` as Workers static assets.
 
 > Free-plan Workers get about 10 ms of CPU per request. Everything except login is far below that. Login hashes the password with PBKDF2 (100k iterations, the Workers maximum). If logins fail with error 1102, set `ENVSLOT_PBKDF2_ITERATIONS` (e.g. `50000`) as a var; existing hashes keep working.
 
 ### Local development
 
 ```sh
+make web                   # build the UI into server/public once
 make server-dev            # http://localhost:8080, setup token "dev-setup"
+make dev                   # server + Vite dev server with hot reload on http://localhost:5173
 cd server && bun run cf:migrate:local && bun run cf:dev   # same app on a local Worker + D1
 ```
 
@@ -157,7 +160,7 @@ Roles: `read` (pull), `write` (pull and push), `admin` (also create projects in 
 ## Security notes
 
 - Server-side encryption: the server can decrypt (so the web UI can show and diff files). It protects the database file, backups and D1 storage, not a compromised server. Keep the master key out of the data volume in production.
-- Web sessions use `HttpOnly`, `SameSite=Lax` cookies with an Origin check on every form post. The API uses bearer tokens, stored server-side only as SHA-256 hashes.
+- Web sessions use `HttpOnly`, `SameSite=Strict` cookies, and every request that changes something must come from the same origin. The UI is served with a strict Content Security Policy. The API uses bearer tokens, stored server-side only as SHA-256 hashes.
 - Changing a password, or disabling a user, revokes their other sessions and tokens.
 - There is no login rate limiting yet. Put the server behind a proxy or Cloudflare rate-limiting rule if it's exposed publicly.
 
@@ -176,6 +179,6 @@ The CLI reference (`docs/src/content/docs/reference/cli/`) is generated from the
 ## Tests
 
 ```sh
-make test   # server unit/API tests + typecheck, Go vet + tests
+make test   # server unit/API tests + typecheck, web typecheck, Go vet + tests
 make e2e    # real Bun server + real CLI: setup, grants, protected envs, conflicts, machine tokens
 ```

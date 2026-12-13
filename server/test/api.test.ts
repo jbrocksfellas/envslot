@@ -205,25 +205,63 @@ describe("auth", () => {
   });
 });
 
+async function session(username: string, password: string) {
+  const res = await browser("POST", "/api/v1/session", "", { username, password });
+  expect(res.status).toBe(200);
+  return res.headers.get("set-cookie")!.split(";")[0]!;
+}
+
+function browser(method: string, path: string, cookie: string, body?: unknown, origin: string | null = "http://local") {
+  return app.fetch(
+    new Request(`http://local${path}`, {
+      method,
+      headers: { host: "local", "content-type": "application/json", ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+}
+
+describe("browser sessions", () => {
+  test("a session cookie works for the API until logout", async () => {
+    const res = await browser("POST", "/api/v1/session", "", { username: "owner", password: "owner-password-1" });
+    const setCookie = res.headers.get("set-cookie")!;
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("SameSite=Strict");
+    const cookie = setCookie.split(";")[0]!;
+    const me = await (await browser("GET", "/api/v1/me", cookie, undefined, null)).json() as any;
+    expect(me.username).toBe("owner");
+    expect(me.token.kind).toBe("session");
+    expect((await browser("DELETE", "/api/v1/session", cookie)).status).toBe(200);
+    expect((await browser("GET", "/api/v1/me", cookie)).status).toBe(401);
+  });
+
+  test("changes made with a cookie need a same-origin request", async () => {
+    const cookie = await session("owner", "owner-password-1");
+    expect((await browser("POST", "/api/v1/groups", cookie, { slug: "pwned" }, "https://evil.example")).status).toBe(403);
+    expect((await browser("POST", "/api/v1/groups", cookie, { slug: "pwned" }, null)).status).toBe(403);
+    expect((await browser("POST", "/api/v1/groups", cookie, { slug: "fine" })).status).toBe(201);
+    expect((await browser("POST", "/api/v1/session", "", { username: "owner", password: "owner-password-1" }, "https://evil.example")).status).toBe(403);
+  });
+
+  test("only session tokens are accepted as cookies", async () => {
+    expect((await browser("GET", "/api/v1/me", `envslot_session=${admin}`)).status).toBe(401);
+  });
+
+  test("first-run setup", async () => {
+    sqlite.exec("DELETE FROM tokens; DELETE FROM grants; DELETE FROM users;");
+    expect((await call("GET", "/api/v1/setup")).json).toEqual({ needs_setup: true, setup_enabled: true });
+    expect((await browser("POST", "/api/v1/setup", "", { setup_token: "wrong", username: "root", password: "root-password-1" })).status).toBe(403);
+    const res = await browser("POST", "/api/v1/setup", "", { setup_token: SETUP, username: "root", password: "root-password-1" });
+    expect(res.status).toBe(201);
+    const cookie = res.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await (await browser("GET", "/api/v1/me", cookie)).json() as any).is_admin).toBe(true);
+    expect((await call("GET", "/api/v1/setup")).json.needs_setup).toBe(false);
+  });
+});
+
 describe("browser login for the CLI", () => {
-  async function webCookie(username: string, password: string) {
-    const res = await app.fetch(
-      new Request("http://local/login", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://local", host: "local" },
-        body: `username=${username}&password=${password}`,
-      }),
-    );
-    return res.headers.get("set-cookie")!.split(";")[0]!;
-  }
   const answer = (cookie: string, code: string, approve: boolean, origin = "http://local") =>
-    app.fetch(
-      new Request(`http://local/device/answer?code=${code}${approve ? "&approve=1" : ""}`, {
-        method: "POST",
-        headers: { cookie, origin, host: "local", "content-type": "application/x-www-form-urlencoded" },
-        body: "",
-      }),
-    );
+    browser("POST", "/api/v1/device/answer", cookie, { code, approve }, origin);
 
   test("approve in the browser, then the CLI receives a token once", async () => {
     const start = await call("POST", "/api/v1/device/start", undefined, { name: "cli@laptop" });
@@ -233,96 +271,60 @@ describe("browser login for the CLI", () => {
 
     expect((await call("POST", "/api/v1/device/poll", undefined, { device_code })).json).toEqual({ status: "pending" });
 
-    const cookie = await webCookie("sam", "collab-password-1");
-    const page = await app.fetch(new Request(`http://local/device?code=${user_code.toLowerCase().replace("-", "")}`, { headers: { cookie } }));
-    expect(await page.text()).toContain("cli@laptop");
+    const cookie = await session("sam", "collab-password-1");
+    const info = await browser("GET", `/api/v1/device?code=${user_code.toLowerCase().replace("-", "")}`, cookie);
+    expect(((await info.json()) as any).client_name).toBe("cli@laptop");
     expect((await answer(cookie, user_code, true, "https://evil.example")).status).toBe(403);
     expect((await answer(cookie, user_code, true)).status).toBe(200);
 
     const done = await call("POST", "/api/v1/device/poll", undefined, { device_code });
     expect(done.json.status).toBe("approved");
     expect(done.json.user.username).toBe("sam");
-    expect((await call("GET", "/api/v1/me", done.json.token)).json.token).toEqual({ kind: "cli", name: "cli@laptop" });
+    const me = (await call("GET", "/api/v1/me", done.json.token)).json;
+    expect(me.token.kind).toBe("cli");
+    expect(me.token.name).toBe("cli@laptop");
 
     expect((await call("POST", "/api/v1/device/poll", undefined, { device_code })).status).toBe(410);
   });
 
   test("denied and unknown codes", async () => {
     const { device_code, user_code } = (await call("POST", "/api/v1/device/start", undefined, { name: "x" })).json;
-    const cookie = await webCookie("owner", "owner-password-1");
+    const cookie = await session("owner", "owner-password-1");
     await answer(cookie, user_code, false);
     expect((await call("POST", "/api/v1/device/poll", undefined, { device_code })).status).toBe(403);
     expect((await call("POST", "/api/v1/device/poll", undefined, { device_code: "esd_nope" })).status).toBe(410);
-    const bad = await app.fetch(new Request("http://local/device?code=BBBB-BBBB", { headers: { cookie } }));
-    expect(await bad.text()).toContain("invalid or has expired");
+    const bad = await browser("GET", "/api/v1/device?code=BBBB-BBBB", cookie);
+    expect(bad.status).toBe(404);
+    expect(((await bad.json()) as any).error).toContain("invalid or has expired");
   });
 
-  test("the approval page requires a browser login", async () => {
+  test("approving needs a logged-in person, not a machine token", async () => {
     const { user_code } = (await call("POST", "/api/v1/device/start", undefined, { name: "x" })).json;
-    const res = await app.fetch(new Request(`http://local/device?code=${user_code}`));
-    expect(res.headers.get("location")).toBe(`/login?next=${encodeURIComponent(`/device?code=${user_code}`)}`);
+    expect((await browser("GET", `/api/v1/device?code=${user_code}`, "")).status).toBe(401);
+    const t = (await call("POST", "/api/v1/tokens", admin, { name: "vm", project: "acme/web", env: "development", role: "write" })).json.token;
+    expect((await call("POST", "/api/v1/device/answer", t, { code: user_code, approve: true })).status).toBe(403);
   });
 });
 
-describe("web", () => {
-  async function webLogin() {
-    const res = await app.fetch(
-      new Request("http://local/login", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://local", host: "local" },
-        body: "username=owner&password=owner-password-1",
-      }),
-    );
-    expect(res.status).toBe(303);
-    return res.headers.get("set-cookie")!.split(";")[0]!;
-  }
+describe("web helpers", () => {
+  test("project, group and restore endpoints", async () => {
+    const put = (content: string, base: number) => call("PUT", "/api/v1/file?project=acme/web&env=development&name=root.env", admin, { content: enc(content), base_version: base });
+    await put("A=1", 0);
+    await put("A=2", 1);
+    const restored = await call("POST", "/api/v1/file/restore?project=acme/web&env=development&name=root.env", admin, { version: 1 });
+    expect(restored.json.version).toBe(3);
+    expect(dec((await call("GET", "/api/v1/file?project=acme/web&env=development&name=root.env", admin)).json.content)).toBe("A=1");
 
-  test("login, browse pages and reveal content", async () => {
-    await call("PUT", "/api/v1/file?project=acme/web&env=development&name=root.env", admin, { content: enc("<b>KEY=1</b>"), base_version: 0 });
-    const cookie = await webLogin();
-    const get = (p: string) => app.fetch(new Request(`http://local${p}`, { headers: { cookie } }));
-    for (const p of ["/", "/group?g=acme", "/project?p=acme/web", "/env?p=acme/web&e=development", "/file?p=acme/web&e=development&n=root.env", "/admin/users", "/admin/grants", "/admin/audit", "/tokens", "/account"]) {
-      const r = await get(p);
-      expect(r.status, p).toBe(200);
-    }
-    const content = await (await get("/file/content?p=acme/web&e=development&n=root.env")).text();
-    expect(content).toContain("&lt;b&gt;KEY=1&lt;/b&gt;");
-    expect((await get("/file?p=acme/web&e=development&n=nope")).status).toBe(404);
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "write" });
+    expect((await call("GET", "/api/v1/project?project=acme/web", collab)).json).toMatchObject({ path: "acme/web", role: "write" });
+    expect((await call("POST", "/api/v1/file/restore?project=acme/web&env=production&name=root.env", collab, { version: 1 })).status).toBe(404);
+
+    expect((await call("PATCH", "/api/v1/groups/acme", admin, { name: "Acme Inc" })).status).toBe(200);
+    expect((await call("GET", "/api/v1/groups/acme", admin)).json).toMatchObject({ name: "Acme Inc", role: "admin" });
+    expect((await call("PATCH", "/api/v1/groups/acme", collab, { name: "x" })).status).toBe(403);
   });
 
-  test("login only redirects to local paths", async () => {
-    for (const [next, want] of [
-      ["/project?p=acme/web", "/project?p=acme/web"],
-      ["//evil.example", "/"],
-      ["/\\evil.example", "/"],
-      ["https://evil.example", "/"],
-    ]) {
-      const res = await app.fetch(
-        new Request(`http://local/login?next=${encodeURIComponent(next!)}`, {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://local", host: "local" },
-          body: "username=owner&password=owner-password-1",
-        }),
-      );
-      expect(res.headers.get("location"), next).toBe(want!);
-    }
-  });
-
-  test("cross-origin form posts are rejected", async () => {
-    const cookie = await webLogin();
-    const res = await app.fetch(
-      new Request("http://local/groups", {
-        method: "POST",
-        headers: { cookie, "content-type": "application/x-www-form-urlencoded", origin: "https://evil.example", host: "local" },
-        body: "slug=pwned",
-      }),
-    );
-    expect(res.status).toBe(403);
-  });
-
-  test("redirects to setup when no users exist", async () => {
-    sqlite.exec("DELETE FROM tokens; DELETE FROM grants; DELETE FROM users;");
-    const res = await app.fetch(new Request("http://local/"));
-    expect(res.headers.get("location")).toBe("/setup");
+  test("unknown paths outside the API are JSON 404s", async () => {
+    expect((await call("GET", "/nope")).status).toBe(404);
   });
 });

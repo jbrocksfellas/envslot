@@ -61,7 +61,7 @@ sam  environment  acme/web:production  read
 sam  project      acme/web             write
 ```
 
-In the web UI, each environment's page also lists who can reach it and through which grant.
+In the web UI, the project's **Access** tab lists everyone who can reach it and through which grant, and lets you change roles in place.
 
 ## Removing access
 

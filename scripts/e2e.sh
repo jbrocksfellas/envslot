@@ -30,16 +30,17 @@ expect_fail() { if "$@" >/dev/null 2>&1; then fail "expected failure: $*"; fi; }
 as() { local who=$1; shift; ENVSLOT_CONFIG_DIR="$WORK/config-$who" ENVSLOT_STATE_DIR="$WORK/state-$who" "$BIN" "$@"; }
 
 echo "setup"
-curl -sf -o /dev/null -X POST "$SERVER/setup" -H "origin: $SERVER" \
-  --data-urlencode setup_token=e2e-setup --data-urlencode username=owner --data-urlencode password=owner-password-1
+curl -sf -o /dev/null -X POST "$SERVER/api/v1/setup" -H "origin: $SERVER" -H "content-type: application/json" \
+  -d '{"setup_token":"e2e-setup","username":"owner","password":"owner-password-1"}'
 printf 'owner-password-1\n' | as owner login "$SERVER" --password -u owner >/dev/null && pass "admin created via web setup and logged in via CLI"
 
-curl -sf -o /dev/null -c "$WORK/cookies" -X POST "$SERVER/login" -H "origin: $SERVER" \
-  --data-urlencode username=owner --data-urlencode password=owner-password-1
+curl -sf -o /dev/null -c "$WORK/cookies" -X POST "$SERVER/api/v1/session" -H "origin: $SERVER" -H "content-type: application/json" \
+  -d '{"username":"owner","password":"owner-password-1"}'
 as browser login "$SERVER" --no-browser 2>"$WORK/device.log" >/dev/null &
 LOGIN_PID=$!
 for _ in $(seq 1 50); do CODE=$(grep -oE '[B-Z]{4}-[B-Z]{4}' "$WORK/device.log" | head -1 || true); [[ -n "$CODE" ]] && break; sleep 0.1; done
-curl -sf -o /dev/null -b "$WORK/cookies" -X POST "$SERVER/device/answer?code=$CODE&approve=1" -H "origin: $SERVER"
+curl -sf -o /dev/null -b "$WORK/cookies" -X POST "$SERVER/api/v1/device/answer" -H "origin: $SERVER" -H "content-type: application/json" \
+  -d "{\"code\":\"$CODE\",\"approve\":true}"
 wait $LOGIN_PID && as browser whoami | grep -q "user:    owner" && pass "browser (device code) login approved from the web UI"
 
 echo "structure"

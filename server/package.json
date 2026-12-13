@@ -8,9 +8,10 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "cf:dev": "wrangler dev",
-    "cf:deploy": "wrangler deploy",
+    "cf:deploy": "bun run --cwd ../web build && wrangler deploy",
     "cf:migrate": "wrangler d1 migrations apply envslot --remote",
-    "cf:migrate:local": "wrangler d1 migrations apply envslot --local"
+    "cf:migrate:local": "wrangler d1 migrations apply envslot --local",
+    "web": "bun install --cwd ../web --frozen-lockfile && bun run --cwd ../web build"
   },
   "dependencies": {
     "hono": "^5.0.2"

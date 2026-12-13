@@ -1,0 +1,12 @@
+**/node_modules
+**/.wrangler
+**/.dev.vars
+.git
+cli
+docs
+dist
+data
+scripts
+server/data
+server/public
+server/test

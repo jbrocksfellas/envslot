@@ -1,11 +1,18 @@
+FROM oven/bun:1.4-alpine AS web
+WORKDIR /web
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY web/ ./
+RUN bunx tsc -b && bunx vite build --outDir /out --emptyOutDir
+
 FROM oven/bun:1.4-alpine
 WORKDIR /app
-COPY package.json bun.lock ./
+COPY server/package.json server/bun.lock ./
 RUN bun install --production --frozen-lockfile
-COPY tsconfig.json ./
-COPY src ./src
-COPY migrations ./migrations
-COPY public ./public
+COPY server/tsconfig.json ./
+COPY server/src ./src
+COPY server/migrations ./migrations
+COPY --from=web /out ./public
 ENV ENVSLOT_DATA_DIR=/data PORT=8080 NODE_ENV=production
 RUN mkdir -p /data && chown bun:bun /data
 USER bun

@@ -9,7 +9,7 @@ The self-hosted server only speaks plain HTTP. That's fine on your own machine o
 
 envslot doesn't need much from a proxy, but a few details matter.
 
-The web UI checks that form submissions come from the same host they're sent to, which protects against cross-site request forgery. That check uses the `Host` header, so the proxy must pass it through unchanged, or set `X-Forwarded-Host` to the public host name. If logins in the browser fail with a 403, this is almost always why.
+The server checks that requests from the web UI that change something come from the same host they're sent to, which protects against cross-site request forgery. That check uses the `Host` header, so the proxy must pass it through unchanged, or set `X-Forwarded-Host` to the public host name. If logins in the browser fail with a 403, this is almost always why.
 
 The proxy should also set `X-Forwarded-Proto` so session cookies are marked secure, and `X-Forwarded-For` so the audit log can record real client addresses. For the latter, also set `ENVSLOT_TRUST_PROXY=1` on the server. Only do that when the proxy is the sole way to reach the server, because otherwise anyone could send their own `X-Forwarded-For` and appear to come from somewhere else.
 

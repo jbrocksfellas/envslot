@@ -9,3 +9,5 @@ docs/node_modules/
 docs/dist/
 docs/.astro/
 docs/.wrangler/
+server/public/
+web/node_modules/

@@ -47,7 +47,7 @@ You can read this environment but not change it. Ask an admin to grant you `writ
 
 ## The web UI returns 403 when logging in behind a proxy
 
-The web UI rejects form submissions whose `Origin` header doesn't match the host the request arrived on. This prevents cross-site request forgery, but it also trips if your reverse proxy rewrites the `Host` header. Configure the proxy to pass `Host` through, or set `X-Forwarded-Host`. See [Reverse proxy & TLS](/guides/reverse-proxy/).
+The server rejects browser requests whose `Origin` header doesn't match the host the request arrived on. This prevents cross-site request forgery, but it also trips if your reverse proxy rewrites the `Host` header. Configure the proxy to pass `Host` through, or set `X-Forwarded-Host`. See [Reverse proxy & TLS](/guides/reverse-proxy/).
 
 ## The container fails with "permission denied" on /data
 

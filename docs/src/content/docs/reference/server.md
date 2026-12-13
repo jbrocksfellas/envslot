@@ -39,6 +39,10 @@ Port to listen on. Defaults to 8080. Self-hosted only.
 
 Address to listen on. Defaults to `0.0.0.0`. Self-hosted only.
 
+### `ENVSLOT_PUBLIC_DIR`
+
+Directory holding the built web UI. Defaults to `server/public`, where `make web` puts it, and to `/app/public` in the Docker image. Self-hosted only.
+
 ### `ENVSLOT_TRUST_PROXY`
 
 Set to `1` to take client addresses for the audit log from `X-Forwarded-For`. Only enable this when the server is reachable solely through a reverse proxy. Self-hosted only.

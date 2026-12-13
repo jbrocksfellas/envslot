@@ -65,4 +65,4 @@ The server only stores a SHA-256 hash of each token. A leaked database doesn't h
 
 The server is written in TypeScript on top of [Hono](https://hono.dev), a web framework that runs in many JavaScript runtimes. On Cloudflare it runs as a Worker and stores data in D1. Self-hosted, it runs on [Bun](https://bun.sh) with a SQLite file. Both use the same SQL migrations and the same code for everything above the database, so the two deployments behave identically.
 
-The web UI is rendered on the server and needs no build step. The CLI is written in Go and compiles to a single static binary per platform.
+The web UI is a React app built with Vite into static files. The Bun server serves them itself, and on Cloudflare they're served as Workers static assets. The UI talks to the same API the CLI uses. The CLI is written in Go and compiles to a single static binary per platform.

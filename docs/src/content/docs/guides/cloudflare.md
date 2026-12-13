@@ -7,11 +7,12 @@ envslot's server runs unmodified on Cloudflare Workers, using D1 (Cloudflare's S
 
 ## Creating the database
 
-From the `server` directory, install dependencies and log in to Cloudflare:
+Install the dependencies for the server and the web UI, then log in to Cloudflare from the `server` directory:
 
 ```sh
 cd server
 bun install
+bun install --cwd ../web
 npx wrangler login
 ```
 
@@ -55,10 +56,12 @@ npx wrangler secret put ENVSLOT_SETUP_TOKEN
 ## Deploying
 
 ```sh
-npx wrangler deploy
+bun run cf:deploy
 ```
 
-Wrangler prints the Worker's URL, which looks like `https://envslot.<your-subdomain>.workers.dev`. Open `/setup` on it and create your admin account. The web UI's stylesheets and scripts are served from the `public` directory through Workers static assets, which Wrangler uploads along with the code.
+This builds the web UI into `public/` and then runs `wrangler deploy`, which uploads the Worker and the UI together. The UI is served as Workers static assets, which don't count toward the free plan's request limit.
+
+Wrangler prints the Worker's URL, which looks like `https://envslot.<your-subdomain>.workers.dev`. Open `/setup` on it and create your admin account.
 
 To use your own domain instead of `workers.dev`, add it under **Settings**, then **Domains & Routes**, on the Worker's page in the Cloudflare dashboard.
 
@@ -85,7 +88,7 @@ When you pull a new version of envslot, apply any new migrations before deployin
 
 ```sh
 npx wrangler d1 migrations apply envslot --remote
-npx wrangler deploy
+bun run cf:deploy
 ```
 
 ## Running it locally

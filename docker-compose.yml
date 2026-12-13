@@ -1,6 +1,8 @@
 services:
   envslot:
-    build: ./server
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     image: envslot-server:latest
     container_name: envslot
     restart: unless-stopped
