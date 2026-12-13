@@ -194,12 +194,12 @@ export function VariablesEditor({
                     onClick={() => toggle(l.id)}
                     className={cn(
                       cell,
-                      "flex items-center text-left text-muted-foreground hover:text-foreground"
+                      "flex items-center overflow-hidden text-left text-muted-foreground hover:text-foreground"
                     )}
                     aria-label={`Reveal ${l.key}`}
                   >
                     {l.value ? (
-                      <span className="tracking-widest">
+                      <span className="truncate tracking-widest">
                         {"•".repeat(Math.min(Math.max(l.value.length, 8), 24))}
                       </span>
                     ) : (

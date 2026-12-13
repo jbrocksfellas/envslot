@@ -127,7 +127,7 @@ export function GrantsTable({
                     <SelectTrigger size="sm" className="w-28 capitalize">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent position="popper" align="start">
                       {(["read", "write", "admin"] as Role[]).map((r) => (
                         <SelectItem key={r} value={r} className="capitalize">
                           {r}

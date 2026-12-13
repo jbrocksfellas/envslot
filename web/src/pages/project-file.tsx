@@ -301,7 +301,7 @@ export function FileView({
                   <EllipsisIcon />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" className="w-auto min-w-40">
                 <DropdownMenuItem
                   variant="destructive"
                   onSelect={() => setConfirmDelete(true)}

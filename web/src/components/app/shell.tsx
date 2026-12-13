@@ -56,7 +56,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
             <SidebarTrigger className="-ml-1" />
             <Separator
               orientation="vertical"
-              className="mr-1 data-[orientation=vertical]:h-4"
+              className="mr-1 data-vertical:h-4 data-vertical:self-center"
             />
             <Crumbs />
           </header>

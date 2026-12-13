@@ -158,7 +158,9 @@ export function AppSidebar({ me, onSearch }: { me: Me; onSearch: () => void }) {
                               className="text-muted-foreground"
                             >
                               <Link href={groupUrl(g.slug)}>
-                                All in {g.name}
+                                <span className="truncate">
+                                  All in {g.name}
+                                </span>
                               </Link>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>

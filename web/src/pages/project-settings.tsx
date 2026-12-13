@@ -174,7 +174,7 @@ export function SettingsView({
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" align="start">
                 <SelectItem value={NO_GROUP}>No group</SelectItem>
                 {(groups.data ?? []).map((g) => (
                   <SelectItem key={g.id} value={g.slug}>

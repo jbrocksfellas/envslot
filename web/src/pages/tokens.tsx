@@ -217,7 +217,7 @@ function NewTokenDialog({
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Choose" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" align="start">
                 {(projects.data ?? []).map((p) => (
                   <SelectItem key={p.id} value={p.path}>
                     {p.path}
@@ -228,11 +228,21 @@ function NewTokenDialog({
           </Field>
           <Field>
             <FieldLabel>Environment</FieldLabel>
-            <Select value={env} onValueChange={setEnv} disabled={!project}>
+            <Select
+              value={env}
+              onValueChange={setEnv}
+              disabled={!project || !envs.data?.length}
+            >
               <SelectTrigger className="w-full">
-                <SelectValue placeholder="Choose" />
+                <SelectValue
+                  placeholder={
+                    project && envs.data?.length === 0
+                      ? "No environments"
+                      : "Choose"
+                  }
+                />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" align="start">
                 {(envs.data ?? []).map((e) => (
                   <SelectItem key={e.id} value={e.slug}>
                     {e.slug}
@@ -252,7 +262,7 @@ function NewTokenDialog({
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" align="start">
                 <SelectItem value="read">Read · pull only</SelectItem>
                 <SelectItem value="write">Write · pull and push</SelectItem>
               </SelectContent>
@@ -264,7 +274,7 @@ function NewTokenDialog({
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" align="start">
                 <SelectItem value="0">Never</SelectItem>
                 <SelectItem value="30">In 30 days</SelectItem>
                 <SelectItem value="90">In 90 days</SelectItem>

@@ -160,7 +160,7 @@ export function NewProjectDialog({
             <SelectTrigger className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper" align="start">
               <SelectItem value={NO_GROUP}>No group</SelectItem>
               {(groups.data ?? []).map((g) => (
                 <SelectItem key={g.id} value={g.slug}>
@@ -516,7 +516,7 @@ export function RoleSelect({
       <SelectTrigger className="w-full">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent position="popper" align="start">
         {roles.map((r) => (
           <SelectItem key={r} value={r}>
             <span className="capitalize">{r}</span>
@@ -590,7 +590,11 @@ export function GrantDialog({
       <FieldGroup>
         <Field>
           <FieldLabel>Person</FieldLabel>
-          <Select value={user} onValueChange={setUser}>
+          <Select
+            value={user}
+            onValueChange={setUser}
+            disabled={!nonAdmins.length}
+          >
             <SelectTrigger className="w-full">
               <SelectValue
                 placeholder={
@@ -602,7 +606,7 @@ export function GrantDialog({
                 }
               />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper" align="start">
               {nonAdmins.map((u) => (
                 <SelectItem key={u.id} value={u.username}>
                   {u.username}
@@ -617,7 +621,11 @@ export function GrantDialog({
             <SelectTrigger className="w-full">
               <SelectValue placeholder="Choose what they can access" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              className="max-w-(--radix-select-trigger-width)"
+            >
               {scopes.map((s) => {
                 const list = targets.filter((t) => t.scope === s)
                 if (!list.length) return null
@@ -630,10 +638,12 @@ export function GrantDialog({
                       <SelectItem
                         key={`${t.scope}|${t.target}`}
                         value={`${t.scope}|${t.target}`}
+                        title={t.hint ? `${t.label} ${t.hint}` : t.label}
+                        className="*:[span]:last:min-w-0"
                       >
-                        {t.label}
+                        <span className="truncate">{t.label}</span>
                         {t.hint && (
-                          <span className="text-muted-foreground">
+                          <span className="min-w-0 shrink-[2] truncate text-muted-foreground">
                             {t.hint}
                           </span>
                         )}

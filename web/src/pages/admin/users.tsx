@@ -295,7 +295,10 @@ export function UsersPage() {
                               <EllipsisIcon />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
+                          <DropdownMenuContent
+                            align="end"
+                            className="w-auto min-w-40"
+                          >
                             <DropdownMenuItem
                               onSelect={() =>
                                 patch.mutate({

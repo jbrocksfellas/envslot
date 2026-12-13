@@ -36,6 +36,9 @@ export function CopyButton({
           variant={variant}
           className={className}
           aria-label={label}
+          onFocus={(e) => {
+            if (!e.currentTarget.matches(":focus-visible")) e.preventDefault()
+          }}
           onClick={async (e) => {
             e.stopPropagation()
             const text = typeof value === "function" ? await value() : value
