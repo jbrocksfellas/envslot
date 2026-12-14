@@ -3,7 +3,7 @@ title: Server configuration
 description: Reference for the environment variables and limits of the envslot server.
 ---
 
-The server is configured entirely with environment variables. On Cloudflare, secrets are set with `wrangler secret put` and other values go under `[vars]` in `wrangler.toml`. Self-hosted, they're ordinary environment variables on the container.
+The server is configured entirely with environment variables. On Cloudflare, secrets are set with `wrangler secret put` and other values go under `[vars]` in `wrangler.toml`. On Railway, Render and Fly.io, set them in the service's variables or secrets. Self-hosted, they're ordinary environment variables on the container.
 
 ## Settings
 

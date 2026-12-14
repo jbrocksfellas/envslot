@@ -28,6 +28,9 @@ export default defineConfig({
 					items: [
 						'guides/docker',
 						'guides/cloudflare',
+						'guides/railway',
+						'guides/render',
+						'guides/fly',
 						'guides/reverse-proxy',
 						'guides/backups',
 						'guides/collaborators',

@@ -35,7 +35,7 @@ e2e:
 	./scripts/e2e.sh
 
 docker:
-	docker build -f server/Dockerfile -t envslot-server:latest .
+	docker build -f server/Dockerfile -t envslot:latest .
 
 docs-cli:
 	cd cli && go run ./tools/gendocs ../docs/src/content/docs/reference/cli
@@ -45,3 +45,5 @@ docs-dev: docs-cli
 
 docs-build: docs-cli
 	cd docs && npm run build
+
+-include local.mk

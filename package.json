@@ -1,0 +1,24 @@
+{
+  "name": "envslot",
+  "private": true,
+  "scripts": {
+    "build": "bun install --cwd server --frozen-lockfile && bun install --cwd web --frozen-lockfile && bun run --cwd web build",
+    "deploy": "bun run db:migrate && wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ENVSLOT_MASTER_KEY": {
+        "description": "Encrypts everything envslot stores. Generate it with `openssl rand -base64 32` and **save a copy in your password manager**: without it, nothing can be decrypted."
+      },
+      "ENVSLOT_SETUP_TOKEN": {
+        "description": "Any long random string, for example from `openssl rand -hex 16`. You enter it once at `/setup` to create the first admin."
+      }
+    }
+  }
+}

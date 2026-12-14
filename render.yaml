@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: envslot
+    runtime: image
+    image:
+      url: ghcr.io/jbrocksfellas/envslot:latest
+    plan: starter
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ENVSLOT_MASTER_KEY
+        generateValue: true
+      - key: ENVSLOT_SETUP_TOKEN
+        generateValue: true
+      - key: ENVSLOT_TRUST_PROXY
+        value: "1"
+    disk:
+      name: envslot-data
+      mountPath: /data
+      sizeGB: 1

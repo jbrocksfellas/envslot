@@ -3,65 +3,58 @@ title: Running on Cloudflare
 description: Deploy envslot to Cloudflare Workers with a D1 database, on the free plan.
 ---
 
-envslot's server runs unmodified on Cloudflare Workers, using D1 (Cloudflare's SQLite service) as its database. For a person or a small team it fits comfortably within the free plan, and there's no machine to look after. You'll need a Cloudflare account and Bun or Node.js installed.
+envslot's server runs unmodified on Cloudflare Workers, using D1 (Cloudflare's SQLite service) as its database. For a person or a small team it fits comfortably within the free plan, and there's no machine to look after. All you need is a Cloudflare account.
 
-## Creating the database
+## Deploying with one click
 
-Install the dependencies for the server and the web UI, then log in to Cloudflare from the `server` directory:
-
-```sh
-cd server
-bun install
-bun install --cwd ../web
-npx wrangler login
-```
-
-Then create a D1 database:
-
-```sh
-npx wrangler d1 create envslot
-```
-
-Wrangler prints a `database_id`. Copy it into `wrangler.toml` in place of the placeholder:
-
-```toml title="server/wrangler.toml"
-[[d1_databases]]
-binding = "DB"
-database_name = "envslot"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
-migrations_dir = "migrations"
-```
-
-Next, create the tables:
-
-```sh
-npx wrangler d1 migrations apply envslot --remote
-```
-
-## Setting the secrets
-
-Generate a master key and save a copy in your password manager before doing anything else:
+Generate a master key first and save a copy in your password manager:
 
 ```sh
 openssl rand -base64 32
 ```
 
-Then store it, along with a setup token of your choosing, as Worker secrets. Wrangler prompts for each value:
+Then click:
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jbrocksfellas/envslot)
+
+Cloudflare copies envslot into a new repository on your GitHub or GitLab account, creates the D1 database, and asks for two secrets:
+
+- `ENVSLOT_MASTER_KEY`: the key you just generated.
+- `ENVSLOT_SETUP_TOKEN`: any long random string, for example from `openssl rand -hex 16`.
+
+It then builds the web UI, applies the database migrations and deploys the Worker. When it's done, open `https://envslot.<your-subdomain>.workers.dev/setup`, enter the setup token and create your admin account.
+
+The new repository is connected to Workers Builds, so every push to it deploys again. To update envslot later, sync your copy with the upstream repository (on GitHub, **Sync fork**, or pull and push it yourself), and the next build applies new migrations before deploying the code.
+
+## Deploying from the command line
+
+You'll need Bun and a clone of the repository. From its root:
+
+```sh
+bun install
+npx wrangler login
+npx wrangler d1 create envslot
+```
+
+Store the master key and a setup token as Worker secrets. Wrangler prompts for each value:
 
 ```sh
 npx wrangler secret put ENVSLOT_MASTER_KEY
 npx wrangler secret put ENVSLOT_SETUP_TOKEN
 ```
 
-## Deploying
+Then build and deploy:
 
 ```sh
-bun run cf:deploy
+bun run build
+bun run deploy
 ```
 
-This builds the web UI into `public/` and then runs `wrangler deploy`, which uploads the Worker and the UI together. The UI is served as Workers static assets, which don't count toward the free plan's request limit.
+`build` installs the server's and the web UI's dependencies and builds the UI into `server/public`. `deploy` applies any new D1 migrations and then runs `wrangler deploy`, which uploads the Worker and the UI together. The UI is served as Workers static assets, which don't count toward the free plan's request limit.
 
-Wrangler prints the Worker's URL, which looks like `https://envslot.<your-subdomain>.workers.dev`. Open `/setup` on it and create your admin account.
+To update later, pull the new version and run `bun run build && bun run deploy` again.
+
+## Using your own domain
 
 To use your own domain instead of `workers.dev`, add it under **Settings**, then **Domains & Routes**, on the Worker's page in the Cloudflare dashboard.
 
@@ -75,27 +68,19 @@ Each request on the free plan gets about 10 milliseconds of CPU time. Almost eve
 
 If logins start failing with error 1102, lower the number of iterations by adding a variable to `wrangler.toml` and deploying again:
 
-```toml title="server/wrangler.toml"
+```toml title="wrangler.toml"
 [vars]
 ENVSLOT_PBKDF2_ITERATIONS = "50000"
 ```
 
 Existing password hashes record their own iteration count and carry on working. Only new and changed passwords use the lower value.
 
-## Updating
-
-When you pull a new version of envslot, apply any new migrations before deploying the code that depends on them:
-
-```sh
-npx wrangler d1 migrations apply envslot --remote
-bun run cf:deploy
-```
-
 ## Running it locally
 
-`wrangler dev` runs the Worker on your machine against a local copy of D1, which is useful for testing changes. Copy `.dev.vars.example` to `.dev.vars` and fill in a master key, then:
+`wrangler dev` runs the Worker on your machine against a local copy of D1, which is useful for testing changes. Copy `.dev.vars.example` to `.dev.vars` and fill in both values, then:
 
 ```sh
-npx wrangler d1 migrations apply envslot --local
-npx wrangler dev
+bun run build
+bun run db:migrate:local
+bun run dev
 ```

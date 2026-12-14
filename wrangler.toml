@@ -1,18 +1,17 @@
 name = "envslot"
-main = "src/worker.ts"
+main = "server/src/worker.ts"
 compatibility_date = "2026-12-01"
 
 [assets]
-directory = "./public"
+directory = "server/public"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "envslot"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
-migrations_dir = "migrations"
+migrations_dir = "server/migrations"
 
-# Secrets (set with `wrangler secret put <NAME>`):
+# Secrets (set with `wrangler secret put <NAME>`, or prompted by the Deploy to Cloudflare button):
 #   ENVSLOT_MASTER_KEY   32 random bytes, base64 (openssl rand -base64 32)
 #   ENVSLOT_SETUP_TOKEN  any long random string, used once to create the first admin

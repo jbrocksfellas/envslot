@@ -25,12 +25,26 @@ cli/      Go + Cobra, single static binary
 
 ## 1. Run the server
 
-### Option A: Docker
+### One click
+
+| Platform | | Cost |
+|---|---|---|
+| [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jbrocksfellas/envslot) | Workers + D1, [guide](https://envslot.pages.dev/guides/cloudflare/) | free plan |
+| [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jbrocksfellas/envslot) | image + 1 GB disk, [guide](https://envslot.pages.dev/guides/render/) | Starter instance |
+| Railway | image + volume, [guide](https://envslot.pages.dev/guides/railway/) | usage-based |
+| Fly.io | `fly launch` with [`fly.toml`](fly.toml), [guide](https://envslot.pages.dev/guides/fly/) | usage-based |
+
+Each asks for (or generates) a **master key** (32 bytes, base64: `openssl rand -base64 32`) and a **setup token**. Save the master key in your password manager: **losing it means losing every stored file.** Then open `/setup` on the new URL and create the first admin.
+
+### Docker
+
+The official image is `ghcr.io/jbrocksfellas/envslot` (`linux/amd64`, `linux/arm64`).
 
 ```sh
+curl -fsSLO https://raw.githubusercontent.com/jbrocksfellas/envslot/main/docker-compose.yml
 export ENVSLOT_MASTER_KEY=$(openssl rand -base64 32)   # store a copy in your password manager
 export ENVSLOT_SETUP_TOKEN=$(openssl rand -hex 16)
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open `http://<host>:8080/setup`, enter the setup token, and create the first admin.
@@ -47,18 +61,17 @@ Put it behind TLS (Caddy, Traefik or nginx) before using it over the internet, a
 
 **Backups:** back up `/data/envslot.db` (SQLite WAL mode, so copy it while stopped or use `sqlite3 envslot.db ".backup out.db"`) **and** the master key, stored separately.
 
-### Option B: Cloudflare Workers + D1 (free)
+### Cloudflare from the command line
 
 ```sh
-cd server && bun install && bun install --cwd ../web
-npx wrangler d1 create envslot                  # copy database_id into wrangler.toml
-npx wrangler d1 migrations apply envslot --remote
+bun install && npx wrangler login
+npx wrangler d1 create envslot
 openssl rand -base64 32 | npx wrangler secret put ENVSLOT_MASTER_KEY
 openssl rand -hex 16    | tee /dev/tty | npx wrangler secret put ENVSLOT_SETUP_TOKEN
-bun run cf:deploy                               # builds the web UI, then wrangler deploy
+bun run build && bun run deploy                 # builds the web UI, applies D1 migrations, wrangler deploy
 ```
 
-Open `https://envslot.<you>.workers.dev/setup`. The web UI is served from `public/` as Workers static assets.
+Open `https://envslot.<you>.workers.dev/setup`. The web UI is served from `server/public` as Workers static assets.
 
 > Free-plan Workers get about 10 ms of CPU per request. Everything except login is far below that. Login hashes the password with PBKDF2 (100k iterations, the Workers maximum). If logins fail with error 1102, set `ENVSLOT_PBKDF2_ITERATIONS` (e.g. `50000`) as a var; existing hashes keep working.
 
@@ -68,7 +81,7 @@ Open `https://envslot.<you>.workers.dev/setup`. The web UI is served from `publi
 make web                   # build the UI into server/public once
 make server-dev            # http://localhost:8080, setup token "dev-setup"
 make dev                   # server + Vite dev server with hot reload on http://localhost:5173
-cd server && bun run cf:migrate:local && bun run cf:dev   # same app on a local Worker + D1
+bun run db:migrate:local && bun run dev                    # same app on a local Worker + D1 (needs .dev.vars)
 ```
 
 ---

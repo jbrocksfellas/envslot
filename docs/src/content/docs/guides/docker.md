@@ -3,7 +3,7 @@ title: Running with Docker
 description: Run the envslot server in a single container with a SQLite database.
 ---
 
-This guide will show you how to run the envslot server in Docker. The container runs the server on Bun and keeps everything in a SQLite database under `/data`, so there's no separate database to manage. You'll need Docker and a clone of the envslot repository.
+This guide will show you how to run the envslot server in Docker, on any machine with Docker installed. The official image is `ghcr.io/jbrocksfellas/envslot`. It runs the server on Bun and keeps everything in a SQLite database under `/data`, so there's no separate database to manage. Images are published for `linux/amd64` and `linux/arm64`, tagged `latest` and with each release's version.
 
 ## Generating the secrets
 
@@ -18,10 +18,17 @@ Before going any further, copy the master key into your password manager. If it'
 
 ## Using Docker Compose
 
-The repository includes a `docker-compose.yml`. With the two variables exported in your shell, build and start the container from the repository root:
+Download the compose file into an empty directory:
 
 ```sh
-docker compose up -d --build
+mkdir envslot && cd envslot
+curl -fsSLO https://raw.githubusercontent.com/jbrocksfellas/envslot/main/docker-compose.yml
+```
+
+With the two variables exported in your shell, start the container:
+
+```sh
+docker compose up -d
 ```
 
 Compose passes both variables into the container and stores data in a named volume called `envslot-data`. You can check that the server is up with:
@@ -30,24 +37,21 @@ Compose passes both variables into the container and stores data in a named volu
 curl http://localhost:8080/api/v1/health
 ```
 
-which should print `{"ok":true}`. Then open `http://<host>:8080/setup`, enter the setup token, and create your admin account. From that point on the setup page is disabled, and you can remove `ENVSLOT_SETUP_TOKEN` if you like.
+which should print `{"ok":true,...}`. Then open `http://<host>:8080/setup`, enter the setup token, and create your admin account. From that point on the setup page is disabled, and you can remove `ENVSLOT_SETUP_TOKEN` if you like.
 
 For reference, this is the compose file:
 
 ```yaml title="docker-compose.yml"
 services:
   envslot:
-    build:
-      context: .
-      dockerfile: server/Dockerfile
-    image: envslot-server:latest
+    image: ghcr.io/jbrocksfellas/envslot:latest
     container_name: envslot
     restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
       ENVSLOT_MASTER_KEY: ${ENVSLOT_MASTER_KEY:-}
-      ENVSLOT_SETUP_TOKEN: ${ENVSLOT_SETUP_TOKEN:-change-me-to-something-long}
+      ENVSLOT_SETUP_TOKEN: ${ENVSLOT_SETUP_TOKEN:-}
       ENVSLOT_TRUST_PROXY: ${ENVSLOT_TRUST_PROXY:-0}
     volumes:
       - envslot-data:/data
@@ -56,33 +60,59 @@ volumes:
   envslot-data:
 ```
 
+To pin a release instead of following `latest`, replace the tag with a version such as `0.1.0`.
+
 ## Using docker run
 
-If you'd rather not use Compose, build the image and run it directly:
+If you'd rather not use Compose:
 
 ```sh
-docker build -f server/Dockerfile -t envslot-server:latest .
 docker run -d --name envslot --restart unless-stopped \
   -p 8080:8080 \
   -e ENVSLOT_MASTER_KEY \
   -e ENVSLOT_SETUP_TOKEN \
   -v envslot-data:/data \
-  envslot-server:latest
+  ghcr.io/jbrocksfellas/envslot:latest
 ```
 
 The `-e` flags without a value copy the variables from your current shell.
 
+## Updating
+
+Pull the new image and recreate the container. Database migrations run on start.
+
+```sh
+docker compose pull && docker compose up -d
+```
+
 ## Storing data in a host directory
 
-The examples above use a named volume, which Docker creates with the right ownership. If you want the data in a specific directory on the host instead, keep in mind that the server runs as an unprivileged user with uid 1000. A directory Docker creates for you will be owned by root and the server won't be able to write to it.
+To keep the data in a specific directory on the host, mount it to `/data`:
 
-Either give the directory to uid 1000:
+```yaml
+    volumes:
+      - /srv/envslot:/data
+```
+
+The container starts as root, makes sure `/data` is writable, and then runs the server as an unprivileged user with uid 1000. If you'd rather it never starts as root, give the directory to that uid and set `user:` yourself:
 
 ```sh
 mkdir -p /srv/envslot && sudo chown 1000:1000 /srv/envslot
 ```
 
-or tell Docker to run the container as the directory's owner with `user:` in the compose file.
+```yaml
+    user: "1000:1000"
+```
+
+## Building the image yourself
+
+From a clone of the repository:
+
+```sh
+docker build -f server/Dockerfile -t envslot:latest .
+```
+
+Then use `envslot:latest` in place of the official image.
 
 ## Next steps
 

@@ -40,11 +40,11 @@ If the master key doesn't match, the server starts normally, but every attempt t
 
 Changes to the database schema ship as numbered SQL files in `server/migrations`.
 
-The self-hosted server applies any new migrations automatically when it starts. Upgrading is a matter of rebuilding the image and restarting the container. Take a backup first, since migrations only run forwards.
+The self-hosted server applies any new migrations automatically when it starts. Upgrading is a matter of pulling the new image and restarting the container. Take a backup first, since migrations only run forwards.
 
-On Cloudflare, apply migrations yourself before deploying the new code:
+On Cloudflare, `bun run deploy` applies new migrations before deploying the new code, and a copy made with the Deploy to Cloudflare button does the same on every build:
 
 ```sh
-npx wrangler d1 migrations apply envslot --remote
-bun run cf:deploy
+bun run build
+bun run deploy
 ```
