@@ -95,7 +95,7 @@ export function HomePage() {
             <EmptyTitle>No projects yet</EmptyTitle>
             <EmptyDescription>
               {isAdmin
-                ? "Create a project for each app or repo, then add environments like development and production."
+                ? "Create a project for each app or repo. Each one starts with development and production environments."
                 : "You don't have access to any projects yet. Ask an admin to give you access, or create your own."}
             </EmptyDescription>
           </EmptyHeader>

@@ -19,7 +19,8 @@ Manage projects.
 
 ## envslot project create
 
-Create a project (admin, or group admin with `--group`).
+Create a project. It starts with two protected shared environments, development and production.
+To open one to everyone on the project, run `envslot env protect development` with `--off`. Add more with `envslot env create`.
 
 ```sh
 envslot project create <slug> [flags]

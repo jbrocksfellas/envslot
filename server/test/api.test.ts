@@ -51,17 +51,40 @@ beforeEach(async () => {
 
   expect((await call("POST", "/api/v1/groups", admin, { slug: "acme", name: "Acme" })).status).toBe(201);
   expect((await call("POST", "/api/v1/projects", admin, { slug: "web", group: "acme" })).status).toBe(201);
-  for (const [slug, prot] of [
-    ["development", false],
-    ["production", true],
-  ] as const) {
-    expect((await call("POST", "/api/v1/envs?project=acme/web", admin, { slug, protected: prot })).status).toBe(201);
-  }
+  expect((await call("PATCH", "/api/v1/env?project=acme/web&env=development", admin, { protected: false })).status).toBe(200);
 });
 
 describe("setup", () => {
   test("setup only works once and needs the token", async () => {
     await expect(core.setup(SETUP, "x", "another-password")).rejects.toThrow("already");
+  });
+});
+
+describe("default environments", () => {
+  test("new projects start with protected development and production", async () => {
+    expect((await call("POST", "/api/v1/projects", admin, { slug: "api", group: "acme" })).status).toBe(201);
+    const envs = (await call("GET", "/api/v1/envs?project=acme/api", admin)).json;
+    expect(envs.map((e: any) => [e.slug, e.protected])).toEqual([
+      ["development", 1],
+      ["production", 1],
+    ]);
+    expect((await call("POST", "/api/v1/envs?project=acme/api", admin, { slug: "production" })).status).toBe(409);
+  });
+
+  test("projects created before them get them once", async () => {
+    sqlite.run("INSERT INTO projects (slug, name, default_envs_pending, created_at) VALUES ('old', 'old', 1, 0)");
+    const oldId = sqlite.query<{ id: number }, []>("SELECT id FROM projects WHERE slug = 'old'").get()!.id;
+    sqlite.run(`INSERT INTO environments (project_id, slug, name, protected, wrapped_key, created_at) VALUES (${oldId}, 'production', 'Prod', 0, 'x', 0)`);
+    core = new Core(bunDB(sqlite), core.keys, core.opts);
+    const slugs = async () => (await call("GET", "/api/v1/envs?project=old", admin)).json.map((e: any) => [e.slug, e.name, e.protected]);
+    expect(await slugs()).toEqual([
+      ["production", "Prod", 0],
+      ["development", "Development", 1],
+    ]);
+
+    await call("DELETE", "/api/v1/env?project=old&env=production", admin);
+    core = new Core(bunDB(sqlite), core.keys, core.opts);
+    expect(await slugs()).toEqual([["development", "Development", 1]]);
   });
 });
 
@@ -192,12 +215,12 @@ describe("permissions", () => {
     await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "group", target: "acme", role: "admin" });
     expect((await call("POST", "/api/v1/projects", collab, { slug: "api", group: "acme" })).status).toBe(201);
     expect((await call("POST", "/api/v1/projects", collab, { slug: "loose" })).status).toBe(403);
-    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "dev", protected: false })).status).toBe(201);
-    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "prod" })).status).toBe(201);
+    expect((await call("POST", "/api/v1/envs?project=acme/api", collab, { slug: "staging" })).status).toBe(201);
     const envs = (await call("GET", "/api/v1/envs?project=acme/api", collab)).json;
     expect(envs.map((e: any) => [e.slug, e.protected, e.role])).toEqual([
-      ["dev", 0, "admin"],
-      ["prod", 1, "admin"],
+      ["development", 1, "admin"],
+      ["production", 1, "admin"],
+      ["staging", 1, "admin"],
     ]);
   });
 

@@ -162,6 +162,8 @@ export const RESERVED_USERNAMES = new Set([
   "me",
 ]);
 
+export const DEFAULT_ENVS = ["development", "production"] as const;
+
 export const projectPath = (p: Pick<Project, "group_slug" | "slug">) => (p.group_slug ? `${p.group_slug}/${p.slug}` : p.slug);
 
 const PROJECT_SELECT = `SELECT p.id, p.group_id, g.slug AS group_slug, p.slug, p.name, p.description, p.created_at
@@ -178,6 +180,38 @@ export class Core {
     public keys: Keyring,
     public opts: CoreOptions = {},
   ) {}
+
+  private seeding?: Promise<void>;
+
+  /** Gives projects that predate default environments their development and production, once per project. */
+  ready() {
+    this.seeding ??= (async () => {
+      const pending = await this.db.all<{ id: number }>("SELECT id FROM projects WHERE default_envs_pending = 1");
+      for (const p of pending) await this.addDefaultEnvs(p.id);
+    })().catch((err) => {
+      this.seeding = undefined;
+      throw err;
+    });
+    return this.seeding;
+  }
+
+  private async addDefaultEnvs(projectId: number) {
+    const stmts: Stmt[] = [];
+    for (const slug of DEFAULT_ENVS) {
+      stmts.push(
+        stmt(
+          "INSERT INTO environments (project_id, slug, name, protected, wrapped_key, created_at) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT DO NOTHING",
+          projectId,
+          slug,
+          slug.charAt(0).toUpperCase() + slug.slice(1),
+          await this.keys.newWrappedKey(),
+          this.now(),
+        ),
+      );
+    }
+    stmts.push(stmt("UPDATE projects SET default_envs_pending = 0 WHERE id = ?", projectId));
+    await this.db.batch(stmts);
+  }
 
   now() {
     return Date.now();
@@ -589,15 +623,17 @@ export class Core {
     const path = groupSlug ? `${groupSlug}/${slug}` : slug;
     if (await this.projectByRef(path)) throw new AppError(409, `project "${path}" already exists`);
     await this.db.run(
-      "INSERT INTO projects (group_id, slug, name, description, created_at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO projects (group_id, slug, name, description, default_envs_pending, created_at) VALUES (?, ?, ?, ?, 1, ?)",
       groupId,
       slug,
       name || slug,
       description,
       this.now(),
     );
-    await this.audit(a, "project.create", path);
-    return (await this.projectByRef(path))!;
+    const p = (await this.projectByRef(path))!;
+    await this.addDefaultEnvs(p.id);
+    await this.audit(a, "project.create", path, `with ${DEFAULT_ENVS.join(", ")}`);
+    return p;
   }
 
   async updateProject(a: Actor, ref: string, changes: { name?: string; description?: string; group?: string | null }) {

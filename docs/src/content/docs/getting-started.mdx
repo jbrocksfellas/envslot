@@ -59,14 +59,9 @@ envslot group create acme --name "Acme Corp"
 envslot project create web --group acme
 ```
 
-The project's path is now `acme/web`. Next, give it a `development` environment and a `production` one:
+The project's path is now `acme/web`, and it already has two environments, `development` and `production`. Add more later, such as `envslot env create staging -p acme/web`.
 
-```sh
-envslot env create development -p acme/web
-envslot env create production -p acme/web
-```
-
-New environments are protected. That doesn't matter while you're the only user, but it means collaborators won't see them unless you grant them access directly. Instead, each collaborator works in a [personal environment](/guides/personal-environments/) of their own. We'll come back to that in [Working with collaborators](/guides/collaborators/).
+Environments are protected. That doesn't matter while you're the only user, but it means collaborators won't see them unless you grant them access directly. Instead, each collaborator works in a [personal environment](/guides/personal-environments/) of their own. We'll come back to that in [Working with collaborators](/guides/collaborators/).
 
 ## Connecting a repo
 
@@ -86,7 +81,7 @@ envslot init
 ```
 
 1. **Project.** Pick `acme/web`. For a repo with a git remote, init suggests a project named after it, like `owner/repo`, and offers to create it.
-2. **Environment.** Pick `development`. You can also pick your own personal environment, or create a shared one.
+2. **Environment.** Pick `development`. Your own personal environment is the default, and only the shared environments you have access to are listed. Project admins can also add another shared one here.
 3. **Files.** init lists the files git ignores, plus any secret-looking file that git doesn't ignore and hasn't committed yet, marked with a warning. Files already committed to git are left out. Files that look like secrets, such as `.env*`, keys and MCP configs, start ticked. Build output, caches, logs and large files are left out. Keep both `.env` files ticked.
 4. **Check.** init shows where each file will go. You can rename the files in envslot here, or just save.
 

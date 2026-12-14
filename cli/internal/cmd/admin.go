@@ -97,12 +97,14 @@ func projectCmd() *cobra.Command {
 	var cGroup, cName string
 	create := &cobra.Command{
 		Use: "create <slug>", Short: "Create a project (admin, or group admin with --group)", Args: cobra.ExactArgs(1),
+		Long: `Create a project. It starts with two protected shared environments, development and production.
+To open one to everyone on the project, run ` + "`envslot env protect development`" + ` with --off. Add more with ` + "`envslot env create`" + `.`,
 		RunE: api(false, func(c *ctx, args []string) error {
 			var res struct{ Path string }
 			if err := c.client.Do("POST", "/projects", nil, map[string]string{"slug": args[0], "group": cGroup, "name": cName}, &res); err != nil {
 				return err
 			}
-			return ok("Created project %s", res.Path)
+			return ok("Created project %s with development and production environments", res.Path)
 		}),
 	}
 	create.Flags().StringVarP(&cGroup, "group", "g", "", "group to put it in")
@@ -154,8 +156,9 @@ func envCmd() *cobra.Command {
 	create := &cobra.Command{
 		Use:   "create [slug]",
 		Short: "Create an environment, or someone's own environment with --for",
-		Long: `Create a shared environment. New environments are protected: only project admins and people granted the
-environment directly can see it, unless you pass --open to let everyone on the project use it.
+		Long: `Create a shared environment beyond the development and production every project starts with, like staging.
+New environments are protected: only project admins and people granted the environment directly can see it,
+unless you pass --open to let everyone on the project use it.
 
 With --for, create a user's own environment instead. It's named after them and only they (and server admins)
 can see it. --copy-from fills it with the current files of another environment, so their first pull works.

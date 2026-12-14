@@ -181,12 +181,7 @@ func connect(server string) (*ctx, error) {
 
 const createNew = "\x00new"
 
-func pickProject(c *ctx, preset string) (project string, created bool, err error) {
-	project, err = pickOrCreateProject(c, preset, &created)
-	return project, created, err
-}
-
-func pickOrCreateProject(c *ctx, preset string, created *bool) (string, error) {
+func pickProject(c *ctx, preset string) (string, error) {
 	var projects []struct{ Path string }
 	if err := c.client.Do("GET", "/projects", nil, nil, &projects); err != nil {
 		return "", err
@@ -203,7 +198,6 @@ func pickOrCreateProject(c *ctx, preset string, created *bool) (string, error) {
 		if exists(preset) {
 			return preset, nil
 		}
-		*created = true
 		return preset, createProject(c, preset)
 	}
 
@@ -232,7 +226,6 @@ func pickOrCreateProject(c *ctx, preset string, created *bool) (string, error) {
 	if exists(project) {
 		return project, nil
 	}
-	*created = true
 	return project, createProject(c, project)
 }
 
@@ -281,12 +274,12 @@ func createProject(c *ctx, path string) error {
 	if err := c.client.Do("POST", "/projects", nil, map[string]string{"slug": slug, "group": group}, nil); err != nil {
 		return fmt.Errorf("creating project %s: %w", path, err)
 	}
-	fmt.Fprintf(os.Stderr, "Created project %s\n", path)
+	fmt.Fprintf(os.Stderr, "Created project %s with development and production environments\n", path)
 	return nil
 }
 
 // pickEnv asks which environment this person uses. config.PersonalEnv means their own one.
-func pickEnv(c *ctx, project, preset string, newProject, personal bool) (string, error) {
+func pickEnv(c *ctx, project, preset string, personal bool) (string, error) {
 	var envs []struct {
 		Slug  string
 		Owner *string
@@ -320,22 +313,31 @@ func pickEnv(c *ctx, project, preset string, newProject, personal bool) (string,
 				opts = append(opts, huh.NewOption(e.Slug+" (shared)", e.Slug))
 			}
 		}
-		opts = append(opts, huh.NewOption("+ create a shared environment", createNew))
+		var info struct{ Role string }
+		if err := c.client.Do("GET", "/project", url.Values{"project": {project}}, nil, &info); err != nil || info.Role == "admin" {
+			opts = append(opts, huh.NewOption("+ add another shared environment, like staging", createNew))
+		}
+		if len(opts) == 0 {
+			return "", fmt.Errorf("you have no environment in %s yet; ask a project admin for access", project)
+		}
 		env = createNew
-		if personal && !newProject {
+		if personal {
 			env = config.PersonalEnv
 		} else if exists("development") {
 			env = "development"
 		}
-		if len(opts) > 1 {
-			if err := choose("Which environment do you work in?", opts, &env); err != nil {
-				return "", err
-			}
+		if len(opts) == 1 {
+			env = opts[0].Value
+		} else if err := choose("Which environment do you work in?", opts, &env); err != nil {
+			return "", err
 		}
 		if env != createNew {
 			return env, nil
 		}
-		env = "development"
+		env = "staging"
+		if !exists("development") {
+			env = "development"
+		}
 		if err := inputText("New shared environment", "Protected: only project admins and people you grant can use it.", &env, validSlug); err != nil {
 			return "", err
 		}
@@ -729,11 +731,11 @@ func initInteractive(serverURL string) error {
 		return err
 	}
 	features := serverFeatures(c.client)
-	project, created, err := pickProject(c, flagProject)
+	project, err := pickProject(c, flagProject)
 	if err != nil {
 		return err
 	}
-	env, err := pickEnv(c, project, flagEnv, created, features["personal-envs"])
+	env, err := pickEnv(c, project, flagEnv, features["personal-envs"])
 	if err != nil {
 		return err
 	}

@@ -19,8 +19,9 @@ Manage environments of a project (uses `--project` or envslot.toml).
 
 ## envslot env create
 
-Create a shared environment. New environments are protected: only project admins and people granted the
-environment directly can see it, unless you pass `--open` to let everyone on the project use it.
+Create a shared environment beyond the development and production every project starts with, like staging.
+New environments are protected: only project admins and people granted the environment directly can see it,
+unless you pass `--open` to let everyone on the project use it.
 
 With `--for`, create a user's own environment instead. It's named after them and only they (and server admins)
 can see it. `--copy-from` fills it with the current files of another environment, so their first pull works.

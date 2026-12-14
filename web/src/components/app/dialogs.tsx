@@ -26,7 +26,7 @@ import { slugify } from "@/lib/format"
 import { importMcp, serializeMcp } from "@/lib/mcp"
 import { useAction } from "@/lib/mutate"
 import { keys, useGroups, useProjects, useUsers } from "@/lib/queries"
-import { envUrl, fileUrl, groupUrl, projectUrl } from "@/lib/routes"
+import { envUrl, fileUrl, groupUrl } from "@/lib/routes"
 import type { Env, FileKind, Project, Role, Scope } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Snippet } from "./copy-button"
@@ -71,43 +71,29 @@ export function NewProjectDialog({
   const f = useSlugged(open)
   const [groupSlug, setGroupSlug] = React.useState(group ?? NO_GROUP)
   const [description, setDescription] = React.useState("")
-  const [withEnvs, setWithEnvs] = React.useState(true)
   React.useEffect(() => {
     if (open) {
       setGroupSlug(group ?? NO_GROUP)
       setDescription("")
-      setWithEnvs(true)
     }
   }, [open, group])
 
   const create = useAction(
-    async () => {
-      const p = await api<Project>("POST", "/projects", {
+    () =>
+      api<Project>("POST", "/projects", {
         body: {
           slug: f.slug,
           name: f.name.trim(),
           group: groupSlug === NO_GROUP ? "" : groupSlug,
           description,
         },
-      })
-      if (withEnvs) {
-        await api("POST", "/envs", {
-          query: { project: p.path },
-          body: { slug: "development", name: "Development" },
-        })
-        await api("POST", "/envs", {
-          query: { project: p.path },
-          body: { slug: "production", name: "Production" },
-        })
-      }
-      return p
-    },
+      }),
     {
       invalidate: [keys.projects],
       success: (p) => `Created ${p.path}`,
       onSuccess: (p) => {
         onOpenChange(false)
-        navigate(withEnvs ? envUrl(p.path, "development") : projectUrl(p.path))
+        navigate(envUrl(p.path, "development"))
       },
     }
   )
@@ -176,22 +162,10 @@ export function NewProjectDialog({
             placeholder="Optional"
           />
         </Field>
-        <Field orientation="horizontal">
-          <Switch
-            id="project-envs"
-            checked={withEnvs}
-            onCheckedChange={setWithEnvs}
-          />
-          <div className="flex flex-col gap-0.5">
-            <FieldLabel htmlFor="project-envs">
-              Start with development and production
-            </FieldLabel>
-            <FieldDescription>
-              Both are protected: members work in their own environment and only
-              see these once you grant them.
-            </FieldDescription>
-          </div>
-        </Field>
+        <FieldDescription>
+          Starts with protected development and production environments. Members
+          work in their own environment and only see these once you grant them.
+        </FieldDescription>
       </FieldGroup>
     </FormDialog>
   )

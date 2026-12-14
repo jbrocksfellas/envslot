@@ -153,9 +153,8 @@ envslot pull -e production
 
 ```sh
 envslot group create acme --name "Acme Corp"
-envslot project create web --group acme
-envslot env create development -p acme/web
-envslot env create production  -p acme/web                    # new envs are protected; --open shares one with the project
+envslot project create web --group acme                       # starts with protected development and production
+envslot env create staging -p acme/web                        # add more; new envs are protected, --open shares one with the project
 envslot user create sam
 envslot grant sam project acme/web read                    # sam gets a private env of their own, used by default
 envslot env create --for sam --copy-from development -p acme/web   # optional: start it with development's files

@@ -13,7 +13,9 @@ export function createApp(opts: AppOptions) {
   const app = new Hono<{ Variables: ApiEnv["Variables"] }>();
 
   app.use("*", async (c, next) => {
-    c.set("core", opts.core(c));
+    const core = opts.core(c);
+    await core.ready();
+    c.set("core", core);
     c.set("ip", opts.clientIp(c.req.raw, c.env));
     await next();
   });

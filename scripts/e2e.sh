@@ -46,9 +46,8 @@ wait $LOGIN_PID && as browser whoami | grep -q "user:    owner" && pass "browser
 echo "structure"
 as owner group create acme --name "Acme Corp" >/dev/null
 as owner project create web --group acme >/dev/null
-as owner env create development -p acme/web --open >/dev/null
-as owner env create production -p acme/web >/dev/null
-[[ $(as owner project ls | grep -c acme/web) == 1 ]] && pass "group, project and 2 environments created"
+[[ $(as owner env ls -p acme/web | grep -cE '^(development|production) ') == 2 ]] && pass "group and project created with development and production"
+as owner env protect development --off -p acme/web >/dev/null
 
 printf 'collab-password-1\n' | as owner user create sam >/dev/null
 as owner grant sam project acme/web write >/dev/null
@@ -134,13 +133,13 @@ git init -q && git remote add origin git@github.com:Acme-Labs/Shop.App.git
 printf '.env*\n!.env.example\nnode_modules/\nnotes.txt\n.mcp.json\n' > .gitignore
 echo "A=1" > .env; echo "B=1" > apps/api/.env.local; echo "A=" > .env.example; echo "x" > notes.txt; echo "X=1" > node_modules/x/.env
 echo '{"mcpServers": {"fs": {"command": "npx", "args": ["fs"]}}}' > .mcp.json
-# answers: create a new project, its name (default from the git remote), confirm, create a shared env, its name, keep ticked files, save, push
-OUT=$(printf '\n\n\n\n\n0\n1\n\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "guided init: $OUT"
+# answers: create a new project, its name (default from the git remote), confirm, pick development (2nd, after your own), keep ticked files, save, push
+OUT=$(printf '\n\n\n2\n0\n1\n\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "guided init: $OUT"
 grep -q 'project = "acme-labs/shop-app"' envslot.toml && grep -q '"apps/api/.env.local" = "apps/api/.env.local"' envslot.toml \
   && grep -q '".mcp.json" = "claude"' envslot.toml && ! grep -q notes envslot.toml && ! grep -q node_modules envslot.toml \
   && pass "init named the project after the git remote and pre-picked the secret files" || fail "envslot.toml: $(cat envslot.toml)"
-[[ $OUT == *"Created project acme-labs/shop-app"* && $OUT == *"Created environment development"* && $OUT == *"added fs"* ]] && as owner ls | grep -q "apps/api/.env.local" \
-  && pass "init created the project and environment and pushed" || fail "init output: $OUT"
+[[ $OUT == *"Created project acme-labs/shop-app with development and production"* && $OUT == *"added fs"* ]] && as owner ls | grep -q "apps/api/.env.local" \
+  && pass "init created the project with its default environments and pushed" || fail "init output: $OUT"
 echo "C=1" > .env.prod
 as owner status | grep -q ".env.prod looks like it holds secrets" && pass "status suggests unsynced secret files" || fail "no hint: $(as owner status)"
 # checklist order: .env, .env.prod, .mcp.json, apps/api/.env.local, notes.txt; tick .env.prod, save, push
