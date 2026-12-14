@@ -2,6 +2,7 @@ package scan
 
 import (
 	"bytes"
+	"envslot/internal/mcp"
 	"errors"
 	"io/fs"
 	"os"
@@ -42,17 +43,10 @@ var (
 	secretRE  = regexp.MustCompile(`(?i)^(\.env(\..+)?|.+\.env|\.dev\.vars|\.npmrc|\.pypirc|\.netrc|.+\.(pem|key|p12|pfx|jks|keystore|tfvars)|credentials.*\.json|service[-_]?account.*\.json|.*secret.*)$`)
 )
 
-// MCPFormat reports which MCP config format a path is, if any.
+// MCPFormat reports which tool reads its project MCP servers from p, if any.
 func MCPFormat(p string) string {
-	switch base := path.Base(p); {
-	case base == ".mcp.json":
-		return "claude"
-	case base == "mcp_config.json":
-		return "antigravity"
-	case base == "opencode.json":
-		return "opencode"
-	case p == ".codex/config.toml" || strings.HasSuffix(p, "/.codex/config.toml"):
-		return "codex"
+	if f, ok := mcp.ForPath(p); ok {
+		return f.Name
 	}
 	return ""
 }

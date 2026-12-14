@@ -29,7 +29,7 @@ func (s *Syncer) mcpTargets(remote map[string]client.RemoteFile) []mcpTarget {
 	if s.Repo.MCP == nil {
 		return nil
 	}
-	name := s.Repo.MCP.File
+	name := config.MCPFile
 	rf, inRemote := remote[name]
 	var servers mcp.Servers
 	var perr error
@@ -84,7 +84,7 @@ func (s *Syncer) pullMCP(remote map[string]client.RemoteFile, force, dryRun bool
 		m := x.mapping
 		switch {
 		case !x.inRemote:
-			results = append(results, Result{m, Missing, fmt.Sprintf("no MCP servers file %q in %s:%s", s.Repo.MCP.File, s.Project, s.Env)})
+			results = append(results, Result{m, Missing, fmt.Sprintf("no MCP servers file %q in %s:%s", config.MCPFile, s.Project, s.Env)})
 			continue
 		case x.err != nil:
 			results = append(results, Result{m, Failed, x.err.Error()})
@@ -152,7 +152,7 @@ func (s *Syncer) statusMCP(remote map[string]client.RemoteFile) []Status {
 
 // MarkImported records that the servers now in a target's file are known to envslot, so the next pull may replace them.
 func (s *Syncer) MarkImported(t config.Target, version int, have mcp.Servers) error {
-	m := config.Mapping{Path: t.Path, Name: fmt.Sprintf("%s (%s)", s.Repo.MCP.File, t.Format.Name)}
+	m := config.Mapping{Path: t.Path, Name: fmt.Sprintf("%s (%s)", config.MCPFile, t.Format.Name)}
 	s.record(m, version, Hash(have.Marshal()))
 	return s.State.Save()
 }

@@ -12,7 +12,7 @@ envslot push          # uploads your local changes as new versions
 - **Encrypted at rest.** Each environment has its own AES-256-GCM key, wrapped by a master key.
 - **Versioned.** Every push creates a version, with history, diffs, restore, and conflict detection when two people edit the same file.
 - **Runs anywhere.** One codebase runs on **Cloudflare Workers + D1** (free tier) or in a **Docker container** with SQLite (any VM or home server).
-- **MCP servers once, every agent.** Keep a project's MCP servers as one list and `envslot pull` writes them for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), Antigravity (`mcp_config.json`) and OpenCode (`opencode.json`), leaving the rest of each file alone.
+- **MCP servers once, every agent.** Keep a project's MCP servers as one list and `envslot pull` writes them for Claude Code (`.mcp.json`), Codex (`.codex/config.toml`), Antigravity (`.agents/mcp_config.json`) and OpenCode (`opencode.json`), leaving the rest of each file alone.
 - **One CLI binary** for Linux, macOS and Windows. **Web UI** for browsing, editing and managing access.
 
 ```
@@ -120,16 +120,11 @@ env = "development"
 | `envslot mcp` | Pick which tools (Claude, Codex, Antigravity, OpenCode) get the project's MCP servers; ticking one writes its config. |
 | `envslot mcp import <path> [--replace]` | Upload the MCP servers from a Claude, Codex, Antigravity or OpenCode config. |
 
-**MCP servers:** add an `[mcp]` section to write one MCP servers file into each tool's config on `pull`:
+**MCP servers:** list the tools under `[mcp]`, and `pull` writes the project's MCP servers into each tool's project config (`envslot mcp` does this for you):
 
 ```toml
 [mcp]
-file = "mcp"
-
-[mcp.targets]
-".mcp.json" = "claude"
-".codex/config.toml" = "codex"
-"opencode.json" = "opencode"
+tools = ["claude", "codex", "opencode"]
 ```
 
 **Choosing the environment**, highest priority first: `--env` flag, then `$ENVSLOT_ENV`, then `envslot.local.toml` (gitignored, per person), then `envslot.toml`. For a personal environment:
@@ -156,9 +151,9 @@ envslot group create acme --name "Acme Corp"
 envslot project create web --group acme                       # starts with protected development and production
 envslot env create staging -p acme/web                        # add more; new envs are protected, --open shares one with the project
 envslot user create sam
-envslot grant sam project acme/web read                    # sam gets a private env of their own, used by default
-envslot env create --for sam --copy-from development -p acme/web   # optional: start it with development's files
-envslot grant sam environment acme/web:development write    # explicit, because development is protected
+envslot grant sam project acme/web read                       # sam gets a private env of their own, used by default
+envslot env create --for sam --copy-from development -p acme/web # optional: start it with development's files
+envslot grant sam environment acme/web:development write       # explicit, because development is protected
 envslot project move acme/web --group other                   # path becomes other/web
 ```
 

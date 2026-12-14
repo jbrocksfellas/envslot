@@ -426,9 +426,7 @@ func pickFiles(repo *config.Repo, root string) ([]scan.Candidate, error) {
 			size = humanSize(c.Size)
 		}
 		label := fmt.Sprintf("%-*s  %8s", width, c.Path, size)
-		if repo != nil && repo.MCP != nil && repo.MCP.Targets[c.Path] != "" {
-			label += "  MCP servers (" + repo.MCP.Targets[c.Path] + ")"
-		} else if c.MCP != "" && (repo == nil || !repo.Mapped(c.Path)) {
+		if c.MCP != "" && (repo == nil || !repo.Mapped(c.Path) || repo.HasTool(c.MCP)) {
 			label += "  MCP servers (" + c.MCP + ")"
 		}
 		if c.Exposed {
@@ -475,10 +473,7 @@ func applyPicks(repo *config.Repo, picks []scan.Candidate, mcpOK bool) {
 	}
 	for _, p := range picks {
 		if p.MCP != "" && mcpOK {
-			if repo.MCP == nil {
-				repo.MCP = &config.MCP{File: "mcp", Targets: map[string]string{}}
-			}
-			repo.MCP.Targets[p.Path] = p.MCP
+			repo.SetTool(p.MCP, true)
 			continue
 		}
 		if p.MCP != "" {
@@ -497,8 +492,8 @@ func describePlan(repo *config.Repo, paths []string) string {
 	for _, p := range paths {
 		if name, ok := repo.Files[p]; ok {
 			fmt.Fprintf(&b, "  %-*s  →  %s\n", width, p, name)
-		} else if repo.MCP != nil && repo.MCP.Targets[p] != "" {
-			fmt.Fprintf(&b, "  %-*s  →  MCP servers %q, written in %s format\n", width, p, repo.MCP.File, repo.MCP.Targets[p])
+		} else if t, ok := repo.Target(p); ok {
+			fmt.Fprintf(&b, "  %-*s  →  MCP servers, written in %s format\n", width, p, t.Format.Label)
 		}
 	}
 	return b.String()
@@ -556,12 +551,8 @@ func pushPaths(paths []string) error {
 	only := map[string]bool{}
 	var targets []config.Target
 	for _, p := range paths {
-		if c.repo.MCP != nil && c.repo.MCP.Targets[p] != "" {
-			for _, t := range c.repo.Targets() {
-				if t.Path == p {
-					targets = append(targets, t)
-				}
-			}
+		if t, ok := c.repo.Target(p); ok {
+			targets = append(targets, t)
 		} else {
 			only[p] = true
 		}
@@ -585,7 +576,7 @@ func pushPaths(paths []string) error {
 		if _, err := os.Stat(c.repo.Abs(config.Mapping{Path: t.Path})); err != nil {
 			continue
 		}
-		if err := importMCP(c, c.repo.Abs(config.Mapping{Path: t.Path}), t.Format, &t, "", false, "import "+t.Path); err != nil {
+		if err := importMCP(c, c.repo.Abs(config.Mapping{Path: t.Path}), t.Format, &t, false, "import "+t.Path); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", t.Path, err)
 			failed = err
 		}

@@ -453,7 +453,7 @@ export function NewFileDialog({
           </div>
           <FieldDescription>
             {kind === "mcp"
-              ? "The [mcp] section of your repo's envslot.toml points to this name."
+              ? "envslot pull writes the MCP servers file named mcp into your repo's tool configs."
               : "Your repo's envslot.toml maps local paths like apps/api/.env to these names."}
           </FieldDescription>
         </Field>

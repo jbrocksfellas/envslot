@@ -88,7 +88,7 @@ func pushCmd() *cobra.Command {
 			only := map[string]bool{}
 			for _, a := range args {
 				p := strings.TrimPrefix(a, "./")
-				if c.repo.MCP != nil && c.repo.MCP.Targets[p] != "" {
+				if _, ok := c.repo.Target(p); ok {
 					return fmt.Errorf("%s is written from the MCP servers in envslot; edit them in the dashboard, or run `envslot mcp import %s`", p, p)
 				}
 				only[p] = true

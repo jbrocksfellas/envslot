@@ -15,11 +15,7 @@ env = "development"
 "apps/api/.env" = "api.env"
 
 [mcp]
-file = "mcp"
-
-[mcp.targets]
-".mcp.json" = "claude"
-".codex/config.toml" = "codex"
+tools = ["claude", "codex"]
 ```
 
 The CLI finds this file by looking in the current directory and then in each parent, so commands work from anywhere inside the repository. `envslot init` will create one for you, and running it again lets you tick and untick the files to sync. That rewrites the whole file, so comments you add by hand are not kept. Settings from `envslot.local.toml` are never copied into it.
@@ -50,11 +46,20 @@ When `pull` writes a file that doesn't exist yet, it creates any missing directo
 
 ### `[mcp]`
 
-Optional. Writes the servers in an MCP servers file into one or more tool configs, each in its own format. See [MCP servers](/guides/mcp-servers/).
+Optional. Writes the servers in the environment's `mcp` file into each listed tool's project config, in that tool's format. See [MCP servers](/guides/mcp-servers/).
 
-`file` is the name of the MCP servers file in the selected environment. `[mcp.targets]` maps local paths, with the same rules as `[files]`, to a format: `claude`, `codex`, `antigravity` or `opencode`. A path can't be in both `[files]` and `[mcp.targets]`.
+`tools` lists the tools. Each one has a fixed path, relative to the repository root:
 
-`pull` replaces only the MCP section of each target and keeps the rest of the file. `push` skips the targets; use `envslot mcp import` to upload changes made in one of them.
+| Tool | Path |
+|---|---|
+| `claude` | `.mcp.json` |
+| `codex` | `.codex/config.toml` |
+| `antigravity` | `.agents/mcp_config.json` |
+| `opencode` | `opencode.json` |
+
+A tool's path can't also be in `[files]`. Older files with `file` and `[mcp.targets]` still load: each target counts as its tool, at the path above.
+
+`pull` replaces only the MCP section of each config and keeps the rest of the file. `push` skips the targets; use `envslot mcp import` to upload changes made in one of them.
 
 ## envslot.local.toml
 

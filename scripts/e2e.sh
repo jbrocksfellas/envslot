@@ -104,14 +104,13 @@ cat > .mcp.json <<'JSON'
 {"mcpServers": {"browser": {"command": "npx", "args": ["-y", "@playwright/mcp"], "env": {"TOKEN": "secret-1"}}}}
 JSON
 printf 'model = "o5"\n' > .codex/config.toml
-as owner init -p acme/web -e development --mcp .mcp.json=claude --mcp .codex/config.toml=codex \
-  --mcp opencode.json=opencode --mcp .agents/plugins/b/mcp_config.json=antigravity >/dev/null
-grep -q '"opencode.json" = "opencode"' envslot.toml && pass "init wrote [mcp.targets]"
+as owner init -p acme/web -e development --mcp claude --mcp codex --mcp opencode --mcp antigravity >/dev/null
+grep -q '^tools = \["claude", "codex", "antigravity", "opencode"\]' envslot.toml && pass "init wrote the [mcp] tools" || fail "$(cat envslot.toml)"
 as owner mcp import .mcp.json | grep -q "added browser" && pass "imported servers from .mcp.json"
 as owner ls | grep -E '^mcp +mcp' >/dev/null && pass "ls shows the mcp type"
 as owner pull >/dev/null
 grep -q 'model = "o5"' .codex/config.toml && grep -q '^\[mcp_servers.browser\]' .codex/config.toml && pass "codex config merged, other settings kept"
-grep -q '"type": "local"' opencode.json && grep -q 'secret-1' .agents/plugins/b/mcp_config.json && pass "opencode and antigravity files written"
+grep -q '"type": "local"' opencode.json && grep -q 'secret-1' .agents/mcp_config.json && pass "opencode and antigravity files written"
 OUT=$(as owner status); [[ $(grep -c "in sync" <<<"$OUT") == 4 ]] && pass "all 4 targets in sync" || fail "status: $OUT"
 OUT=$(as owner push .mcp.json 2>&1 || true)
 [[ $OUT == *"mcp import"* ]] && pass "push refuses generated MCP files" || fail "push .mcp.json: $OUT"
@@ -136,7 +135,7 @@ echo '{"mcpServers": {"fs": {"command": "npx", "args": ["fs"]}}}' > .mcp.json
 # answers: create a new project, its name (default from the git remote), confirm, pick development (2nd, after your own), keep ticked files, save, push
 OUT=$(printf '\n\n\n2\n0\n1\n\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "guided init: $OUT"
 grep -q 'project = "acme-labs/shop-app"' envslot.toml && grep -q '"apps/api/.env.local" = "apps/api/.env.local"' envslot.toml \
-  && grep -q '".mcp.json" = "claude"' envslot.toml && ! grep -q notes envslot.toml && ! grep -q node_modules envslot.toml \
+  && grep -q '^tools = \["claude"\]' envslot.toml && ! grep -q notes envslot.toml && ! grep -q node_modules envslot.toml \
   && pass "init named the project after the git remote and pre-picked the secret files" || fail "envslot.toml: $(cat envslot.toml)"
 [[ $OUT == *"Created project acme-labs/shop-app with development and production"* && $OUT == *"added fs"* ]] && as owner ls | grep -q "apps/api/.env.local" \
   && pass "init created the project with its default environments and pushed" || fail "init output: $OUT"
@@ -147,17 +146,17 @@ OUT=$(printf '2\n0\n1\n\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "r
 grep -q '".env.prod" = ".env.prod"' envslot.toml && grep -q '".env" = ".env"' envslot.toml && pass "re-running init starts syncing a ticked file" || fail "envslot.toml: $(cat envslot.toml)"
 as owner ls | grep -q "^.env.prod" && ! as owner status | grep -q "looks like" && pass "the new file was pushed and the hint goes away"
 OUT=$(printf '2\n0\n1\n' | ENVSLOT_PROMPT=plain as owner init 2>&1) || fail "re-run init: $OUT"
-! grep -q 'env.prod' envslot.toml && grep -q '".mcp.json" = "claude"' envslot.toml && as owner ls | grep -q "^.env.prod" && pass "unticking stops syncing but keeps the server copy" || fail "untick: $OUT"
+! grep -q 'env.prod' envslot.toml && grep -q '^tools = \["claude"\]' envslot.toml && as owner ls | grep -q "^.env.prod" && pass "unticking stops syncing but keeps the server copy" || fail "untick: $OUT"
 OUT=$(ENVSLOT_PROMPT=never as owner init 2>&1 || true); [[ $OUT == *"already exists"* ]] && pass "re-running init without a terminal changes nothing"
 OUT=$(cd "$WORK" && as owner push 2>&1 || true); [[ $OUT == *"envslot init"* ]] && pass "push without envslot.toml points to init"
 ! grep -q '^env' envslot.toml && grep -q 'env = "development"' envslot.local.toml && pass "init left env unset for the team and kept development for the owner"
 # tools: Claude (synced), Codex, Antigravity, OpenCode; tick Codex and Antigravity, save
 OUT=$(printf '2\n3\n0\n\n' | ENVSLOT_PROMPT=plain as owner mcp 2>&1) || fail "envslot mcp: $OUT"
 grep -q '^\[mcp_servers.fs\]' .codex/config.toml && grep -q '"fs"' .agents/mcp_config.json \
-  && grep -q '".codex/config.toml" = "codex"' envslot.toml && grep -q '/.agents/mcp_config.json' .gitignore \
+  && grep -q '^tools = \["claude", "codex", "antigravity"\]' envslot.toml && grep -q '/.agents/mcp_config.json' .gitignore \
   && pass "envslot mcp copies the servers into the tools you tick" || fail "envslot mcp: $OUT"
 OUT=$(printf '2\n0\n\n' | ENVSLOT_PROMPT=plain as owner mcp 2>&1) || fail "envslot mcp untick: $OUT"
-! grep -q codex envslot.toml && [[ -f .codex/config.toml ]] && pass "unticking a tool stops updating its config but keeps the file" || fail "untick: $OUT"
+grep -q '^tools = \["claude", "antigravity"\]' envslot.toml && [[ -f .codex/config.toml ]] && pass "unticking a tool stops updating its config but keeps the file" || fail "untick: $OUT"
 
 echo "personal environments"
 for u in newbie fresh; do

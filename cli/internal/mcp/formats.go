@@ -15,6 +15,7 @@ import (
 var claude = Format{
 	Name:  "claude",
 	Label: "Claude Code",
+	Path:  ".mcp.json",
 	render: func(s Servers, existing []byte) ([]byte, error) {
 		type entry struct {
 			Type    string            `json:"type,omitempty"`
@@ -60,6 +61,7 @@ var claude = Format{
 var antigravity = Format{
 	Name:     "antigravity",
 	Label:    "Antigravity",
+	Path:     ".agents/mcp_config.json",
 	supports: func(v Server) bool { return v.Type != "sse" },
 	render: func(s Servers, existing []byte) ([]byte, error) {
 		type entry struct {
@@ -90,6 +92,7 @@ var antigravity = Format{
 var opencode = Format{
 	Name:     "opencode",
 	Label:    "OpenCode",
+	Path:     "opencode.json",
 	supports: func(v Server) bool { return v.Type != "sse" },
 	render: func(s Servers, existing []byte) ([]byte, error) {
 		type entry struct {
@@ -139,6 +142,7 @@ var opencode = Format{
 var codex = Format{
 	Name:     "codex",
 	Label:    "Codex",
+	Path:     ".codex/config.toml",
 	supports: func(v Server) bool { return v.Type != "sse" },
 	render:   renderCodex,
 	extract:  extractCodex,

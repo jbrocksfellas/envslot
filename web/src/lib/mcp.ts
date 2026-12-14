@@ -128,7 +128,7 @@ export const MCP_FORMATS: {
   {
     id: "antigravity",
     label: "Antigravity",
-    path: "mcp_config.json",
+    path: ".agents/mcp_config.json",
     sse: false,
   },
   { id: "opencode", label: "OpenCode", path: "opencode.json", sse: false },

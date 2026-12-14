@@ -462,24 +462,26 @@ export function McpFormats({
   const { text: out, skipped } = renderMcp(format, servers)
   const toml = [
     "[mcp]",
-    `file = "${name}"`,
-    "",
-    "[mcp.targets]",
-    '".mcp.json" = "claude"',
-    '".codex/config.toml" = "codex"',
-    '"opencode.json" = "opencode"',
-    '# ".agents/plugins/<plugin>/mcp_config.json" = "antigravity"',
+    `tools = [${MCP_FORMATS.map((f) => `"${f.id}"`).join(", ")}]`,
   ].join("\n")
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <div className="flex flex-col gap-2">
         <p className="text-sm text-muted-foreground">
-          Add this to your repo's envslot.toml, then run{" "}
+          Run <code className="font-mono text-foreground">envslot mcp</code> in
+          your repo to pick the tools, or add this to its envslot.toml, then run{" "}
           <code className="font-mono text-foreground">envslot pull</code>. Each
-          file is written in its tool's format. In Codex and OpenCode configs
-          only the MCP section is replaced.
+          tool's project config is written in its format:{" "}
+          {MCP_FORMATS.map((f) => f.path).join(", ")}. In Codex and OpenCode
+          configs only the MCP section is replaced.
         </p>
+        {name !== "mcp" && (
+          <p className="text-sm text-destructive">
+            The CLI only writes the MCP servers file named mcp. Rename this one
+            to mcp to use it.
+          </p>
+        )}
         <Snippet>{toml}</Snippet>
       </div>
       <div className="flex flex-col gap-2">

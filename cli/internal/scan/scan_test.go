@@ -86,9 +86,9 @@ func TestScanOutsideGit(t *testing.T) {
 
 func TestParseRemoteAndNames(t *testing.T) {
 	for url, want := range map[string]string{
-		"https://github.com/acme/web.git": "acme/web",
-		"git@github.com:acme/web.git":     "acme/web",
-		"https://github.com/Acme/My.Repo_v2/":                "acme/my-repo-v2",
+		"https://github.com/acme/web.git":     "acme/web",
+		"git@github.com:acme/web.git":         "acme/web",
+		"https://github.com/Acme/My.Repo_v2/": "acme/my-repo-v2",
 	} {
 		g, p := ParseRemote(url)
 		if g+"/"+p != want {

@@ -29,15 +29,14 @@ envslot init [flags]
 envslot init
 envslot init --project acme/web --env development \
   --file .env=root.env --file apps/api/.env=api.env \
-  --mcp .mcp.json=claude --mcp .codex/config.toml=codex
+  --mcp claude --mcp codex
 ```
 
 ## Flags
 
 ```
       --file stringArray    mapping local/path=remote-name (repeatable)
-      --mcp stringArray     write MCP servers to local/path=format, format one of claude, codex, antigravity, opencode (repeatable)
-      --mcp-file string     name of the MCP servers file in envslot (default "mcp")
+      --mcp stringArray     write the MCP servers into this tool's project config: claude, codex, antigravity, opencode (repeatable)
       --server-url string   server URL to record in envslot.toml (optional)
 ```
 

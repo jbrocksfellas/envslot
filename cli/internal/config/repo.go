@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -21,6 +23,9 @@ const (
 // PersonalEnv as env means each person's own environment, which is also what an unset env means.
 const PersonalEnv = "@me"
 
+// MCPFile is the name of the MCP servers file in envslot.
+const MCPFile = "mcp"
+
 type Repo struct {
 	Root    string            `toml:"-"`
 	Server  string            `toml:"server,omitempty"`
@@ -33,7 +38,8 @@ type Repo struct {
 }
 
 type MCP struct {
-	File    string            `toml:"file"`
+	Tools []string `toml:"tools"`
+	// Targets is the older path = tool form; only the tools are kept.
 	Targets map[string]string `toml:"targets"`
 }
 
@@ -87,6 +93,22 @@ func loadRepo(root string) (*Repo, error) {
 	if r.Project == "" {
 		return nil, fmt.Errorf("%s: `project` is required", RepoFile)
 	}
+	if r.MCP != nil {
+		tools := r.MCP.Tools
+		for _, f := range r.MCP.Targets {
+			tools = append(tools, f)
+		}
+		r.MCP = &MCP{}
+		for _, t := range tools {
+			if _, ok := mcp.Lookup(t); !ok {
+				return nil, fmt.Errorf("%s: [mcp] has unknown tool %q (use %s)", RepoFile, t, strings.Join(mcp.FormatNames(), ", "))
+			}
+			r.SetTool(t, true)
+		}
+		if len(r.MCP.Tools) == 0 {
+			r.MCP = nil
+		}
+	}
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
@@ -110,40 +132,58 @@ func (r *Repo) validate() error {
 			return err
 		}
 	}
-	if r.MCP == nil {
-		return nil
-	}
-	if r.MCP.File == "" {
-		return fmt.Errorf("%s: [mcp] needs `file`, the name of the MCP servers file in envslot", RepoFile)
-	}
-	if len(r.MCP.Targets) == 0 {
-		return fmt.Errorf("%s: [mcp.targets] needs at least one local path = format (%s)", RepoFile, strings.Join(mcp.FormatNames(), ", "))
-	}
-	for p, f := range r.MCP.Targets {
-		if err := validPath(p); err != nil {
-			return err
-		}
-		if _, ok := mcp.Lookup(f); !ok {
-			return fmt.Errorf("%s: [mcp.targets] %q has unknown format %q (use %s)", RepoFile, p, f, strings.Join(mcp.FormatNames(), ", "))
-		}
-		if _, dup := r.Files[p]; dup {
-			return fmt.Errorf("%s: %q is in both [files] and [mcp.targets]", RepoFile, p)
+	for _, t := range r.Targets() {
+		if _, dup := r.Files[t.Path]; dup {
+			return fmt.Errorf("%s: %q is in [files], but [mcp] also writes %s's MCP servers there", RepoFile, t.Path, t.Format.Label)
 		}
 	}
 	return nil
 }
 
+// Targets lists the turned-on tools in a fixed order, each at its project config path.
 func (r *Repo) Targets() []Target {
-	if r.MCP == nil {
-		return nil
+	var out []Target
+	for _, name := range mcp.FormatNames() {
+		if r.HasTool(name) {
+			f, _ := mcp.Lookup(name)
+			out = append(out, Target{Path: f.Path, Format: f})
+		}
 	}
-	out := make([]Target, 0, len(r.MCP.Targets))
-	for p, f := range r.MCP.Targets {
-		format, _ := mcp.Lookup(f)
-		out = append(out, Target{Path: p, Format: format})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
+}
+
+func (r *Repo) HasTool(name string) bool {
+	return r.MCP != nil && slices.Contains(r.MCP.Tools, name)
+}
+
+// SetTool turns writing a tool's MCP config on or off; [mcp] goes away with the last tool.
+func (r *Repo) SetTool(name string, on bool) {
+	if on == r.HasTool(name) {
+		return
+	}
+	if !on {
+		r.MCP.Tools = slices.DeleteFunc(r.MCP.Tools, func(t string) bool { return t == name })
+		if len(r.MCP.Tools) == 0 {
+			r.MCP = nil
+		}
+		return
+	}
+	if r.MCP == nil {
+		r.MCP = &MCP{}
+	}
+	r.MCP.Tools = append(r.MCP.Tools, name)
+	order := mcp.FormatNames()
+	slices.SortFunc(r.MCP.Tools, func(a, b string) int { return slices.Index(order, a) - slices.Index(order, b) })
+}
+
+// Target returns the turned-on tool whose MCP config is at path.
+func (r *Repo) Target(path string) (Target, bool) {
+	for _, t := range r.Targets() {
+		if t.Path == path {
+			return t, true
+		}
+	}
+	return Target{}, false
 }
 
 func (r *Repo) Mappings() []Mapping {
@@ -170,7 +210,8 @@ func (r *Repo) Mapped(path string) bool {
 	if _, ok := r.Files[path]; ok {
 		return true
 	}
-	return r.MCP != nil && r.MCP.Targets[path] != ""
+	_, ok := r.Target(path)
+	return ok
 }
 
 func (r *Repo) Remove(path string) bool {
@@ -178,11 +219,8 @@ func (r *Repo) Remove(path string) bool {
 		delete(r.Files, path)
 		return true
 	}
-	if r.MCP != nil && r.MCP.Targets[path] != "" {
-		delete(r.MCP.Targets, path)
-		if len(r.MCP.Targets) == 0 {
-			r.MCP = nil
-		}
+	if t, ok := r.Target(path); ok {
+		r.SetTool(t.Format.Name, false)
 		return true
 	}
 	return false
@@ -204,13 +242,19 @@ func WriteRepo(dir string, r *Repo) error {
 	for _, m := range r.Mappings() {
 		fmt.Fprintf(&b, "%q = %q\n", m.Path, m.Name)
 	}
+	b.WriteString("\n# MCP servers kept in envslot, written by `envslot pull` into each tool's project config:\n")
+	for _, name := range mcp.FormatNames() {
+		f, _ := mcp.Lookup(name)
+		fmt.Fprintf(&b, "#   %-12s %s\n", name, f.Path)
+	}
 	if r.MCP == nil {
-		b.WriteString("\n# MCP servers kept in envslot, written in each tool's format by `envslot pull`\n# [mcp]\n# file = \"mcp\"\n#\n# [mcp.targets]\n# \".mcp.json\" = \"claude\"\n# \".codex/config.toml\" = \"codex\"\n")
+		b.WriteString("# [mcp]\n# tools = [\"claude\", \"codex\"]\n")
 	} else {
-		fmt.Fprintf(&b, "\n# MCP servers kept in envslot, written in each tool's format by `envslot pull`\n[mcp]\nfile = %q\n\n[mcp.targets]\n", r.MCP.File)
-		for _, t := range r.Targets() {
-			fmt.Fprintf(&b, "%q = %q\n", t.Path, t.Format.Name)
+		quoted := make([]string, len(r.MCP.Tools))
+		for i, t := range r.MCP.Tools {
+			quoted[i] = strconv.Quote(t)
 		}
+		fmt.Fprintf(&b, "[mcp]\ntools = [%s]\n", strings.Join(quoted, ", "))
 	}
 	return os.WriteFile(filepath.Join(dir, RepoFile), []byte(b.String()), 0o644)
 }

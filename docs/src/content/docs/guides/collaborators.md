@@ -60,9 +60,9 @@ envslot grants --user sam
 ```
 
 ```
-USER    SCOPE        TARGET                ROLE
-sam  environment  acme/web:development  write
-sam  project      acme/web              read
+USER  SCOPE        TARGET                ROLE
+sam   environment  acme/web:development  write
+sam   project      acme/web              read
 ```
 
 In the web UI, the project's **Access** tab lists everyone who can reach it and through which grant, and lets you change roles in place.

@@ -3,7 +3,7 @@ title: MCP servers
 description: Keep a project's MCP servers in one place and write them for Claude Code, Codex, Antigravity and OpenCode.
 ---
 
-Each coding agent reads its MCP servers from its own file, in its own format: Claude Code from `.mcp.json`, Codex from `.codex/config.toml`, Antigravity from `mcp_config.json`, and OpenCode from `opencode.json`. Keeping them in step by hand means copying every server and every token several times.
+Each coding agent reads its MCP servers from its own file, in its own format: Claude Code from `.mcp.json`, Codex from `.codex/config.toml`, Antigravity from `.agents/mcp_config.json`, and OpenCode from `opencode.json`. Keeping them in step by hand means copying every server and every token several times.
 
 envslot can store a project's MCP servers once, as an **MCP servers** file, and write them in each tool's format on `envslot pull`.
 
@@ -58,24 +58,20 @@ Which tools should get these servers?
     OpenCode     opencode.json            new
 ```
 
-Tools that already have a config start ticked. Tick a tool to write the same servers into its config, in its format. Untick one to stop updating its config; the file itself stays. For Antigravity, envslot uses an `mcp_config.json` it finds in the repo, or the project-level `.agents/mcp_config.json`; for another place, such as a plugin folder, edit `[mcp.targets]` by hand. If envslot has no servers yet, or a config you tick already has some, those servers are added to envslot first, so a project with only a `.mcp.json` can get its Codex, Antigravity and OpenCode configs in one step. New configs are added to `.gitignore`, since they hold the same secrets.
+Tools that already have a config start ticked. Tick a tool to write the same servers into its config, in its format. Untick one to stop updating its config; the file itself stays. Each tool always gets its project config at the path shown. If envslot has no servers yet, or a config you tick already has some, those servers are added to envslot first, so a project with only a `.mcp.json` can get its Codex, Antigravity and OpenCode configs in one step. New configs are added to `.gitignore`, since they hold the same secrets.
 
-`envslot mcp` records your choice in an `[mcp]` section of `envslot.toml`, which you can also write by hand. `file` is the name of the MCP servers file in envslot, and each target maps a local path to a format:
+`envslot mcp` records the tools in an `[mcp]` section of `envslot.toml`, which you can also write by hand:
 
 ```toml title="envslot.toml"
 [mcp]
-file = "mcp"
-
-[mcp.targets]
-".mcp.json" = "claude"
-".codex/config.toml" = "codex"
-"opencode.json" = "opencode"
-".agents/plugins/browser/mcp_config.json" = "antigravity"
+tools = ["claude", "codex", "antigravity", "opencode"]
 ```
 
-`envslot init` also sets this up when you pick an MCP config such as `.mcp.json`, `.codex/config.toml`, `mcp_config.json` or `opencode.json`, whether on first setup or when you run it again. When it pushes, it imports the servers from every config you picked, merging them into one list. Run `envslot pull` afterwards to write that combined list back into every config. With flags, use `envslot init --mcp .mcp.json=claude --mcp .codex/config.toml=codex`. For a config in another place, or to sync an MCP config as an ordinary file instead, edit `[mcp.targets]` or `[files]` in `envslot.toml` by hand.
+The servers come from the environment's MCP servers file named `mcp`.
 
-`envslot pull` then writes every target. In each file it replaces only the MCP servers and leaves everything else alone: the `mcpServers` key in `.mcp.json` and `mcp_config.json`, the `mcp` key in `opencode.json`, and the `[mcp_servers.*]` tables in a Codex `config.toml`. Your model, sandbox and other settings stay as they are.
+`envslot init` also sets this up when you pick one of these configs, whether on first setup or when you run it again. When it pushes, it imports the servers from every config you picked, merging them into one list. Run `envslot pull` afterwards to write that combined list back into every config. With flags, use `envslot init --mcp claude --mcp codex`. An MCP config anywhere else, such as one inside a subfolder, is synced as an ordinary file if you pick it.
+
+`envslot pull` then writes every tool's config. In each file it replaces only the MCP servers and leaves everything else alone: the `mcpServers` key in `.mcp.json` and `.agents/mcp_config.json`, the `mcp` key in `opencode.json`, and the `[mcp_servers.*]` tables in a Codex `config.toml`. Your model, sandbox and other settings stay as they are.
 
 `envslot status` shows each target with `mcp (codex)` and so on in the file column.
 

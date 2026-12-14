@@ -14,8 +14,7 @@ import (
 
 func initCmd() *cobra.Command {
 	var server string
-	var files, mcpTargets []string
-	var mcpFile string
+	var files, mcpTools []string
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up envslot.toml: pick a project and the files to sync",
@@ -32,15 +31,15 @@ With --file or --mcp, or without a terminal, it asks nothing and writes exactly 
 		Example: `  envslot init
   envslot init --project acme/web --env development \
     --file .env=root.env --file apps/api/.env=api.env \
-    --mcp .mcp.json=claude --mcp .codex/config.toml=codex`,
+    --mcp claude --mcp codex`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if repo, err := config.FindRepo("."); err == nil {
-				if len(files) > 0 || len(mcpTargets) > 0 || !interactive() {
+				if len(files) > 0 || len(mcpTools) > 0 || !interactive() {
 					return fmt.Errorf("%s already exists; run `envslot init` in a terminal to change which files are synced, or edit it", filepath.Join(repo.Root, config.RepoFile))
 				}
 				return editFiles(repo)
 			}
-			if len(files) == 0 && len(mcpTargets) == 0 && interactive() {
+			if len(files) == 0 && len(mcpTools) == 0 && interactive() {
 				return initInteractive(server)
 			}
 			if flagProject == "" {
@@ -54,18 +53,11 @@ With --file or --mcp, or without a terminal, it asks nothing and writes exactly 
 				}
 				r.Files[filepath.ToSlash(path)] = name
 			}
-			for _, t := range mcpTargets {
-				path, format, ok := strings.Cut(t, "=")
-				if !ok || path == "" {
-					return fmt.Errorf("--mcp must look like local/path=format, got %q", t)
+			for _, t := range mcpTools {
+				if _, known := mcp.Lookup(t); !known {
+					return fmt.Errorf("--mcp %q: unknown tool (use %s)", t, strings.Join(mcp.FormatNames(), ", "))
 				}
-				if _, known := mcp.Lookup(format); !known {
-					return fmt.Errorf("--mcp %q: unknown format %q (use %s)", t, format, strings.Join(mcp.FormatNames(), ", "))
-				}
-				if r.MCP == nil {
-					r.MCP = &config.MCP{File: mcpFile, Targets: map[string]string{}}
-				}
-				r.MCP.Targets[filepath.ToSlash(path)] = format
+				r.SetTool(t, true)
 			}
 			if err := config.WriteRepo(".", r); err != nil {
 				return err
@@ -91,7 +83,6 @@ With --file or --mcp, or without a terminal, it asks nothing and writes exactly 
 	}
 	cmd.Flags().StringVar(&server, "server-url", "", "server URL to record in envslot.toml (optional)")
 	cmd.Flags().StringArrayVar(&files, "file", nil, "mapping local/path=remote-name (repeatable)")
-	cmd.Flags().StringArrayVar(&mcpTargets, "mcp", nil, "write MCP servers to local/path=format, format one of "+strings.Join(mcp.FormatNames(), ", ")+" (repeatable)")
-	cmd.Flags().StringVar(&mcpFile, "mcp-file", "mcp", "name of the MCP servers file in envslot")
+	cmd.Flags().StringArrayVar(&mcpTools, "mcp", nil, "write the MCP servers into this tool's project config: "+strings.Join(mcp.FormatNames(), ", ")+" (repeatable)")
 	return cmd
 }

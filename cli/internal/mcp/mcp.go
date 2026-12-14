@@ -103,8 +103,10 @@ func (s Servers) normalized() Servers {
 }
 
 type Format struct {
-	Name     string
-	Label    string
+	Name  string
+	Label string
+	// Path is where the tool reads a project's MCP servers, relative to the repo root.
+	Path     string
 	supports func(Server) bool
 	render   func(Servers, []byte) ([]byte, error)
 	extract  func([]byte) (Servers, []string, error)
@@ -123,6 +125,16 @@ func FormatNames() []string {
 func Lookup(name string) (Format, bool) {
 	for _, f := range formats {
 		if f.Name == name {
+			return f, true
+		}
+	}
+	return Format{}, false
+}
+
+// ForPath returns the format whose project config lives at p.
+func ForPath(p string) (Format, bool) {
+	for _, f := range formats {
+		if f.Path == p {
 			return f, true
 		}
 	}

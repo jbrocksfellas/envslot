@@ -72,22 +72,20 @@ func TestNormalizeServer(t *testing.T) {
 }
 
 func TestMCPTargets(t *testing.T) {
-	dir := writeRepo(t, "project = \"p\"\n[mcp]\nfile = \"mcp\"\n[mcp.targets]\n\".mcp.json\" = \"claude\"\n\".codex/config.toml\" = \"codex\"\n")
+	dir := writeRepo(t, "project = \"p\"\n[mcp]\ntools = [\"codex\", \"claude\"]\n")
 	r, err := FindRepo(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts := r.Targets()
-	if len(ts) != 2 || ts[0].Path != ".codex/config.toml" || ts[0].Format.Name != "codex" || ts[1].Format.Name != "claude" {
+	if len(ts) != 2 || ts[0].Path != ".mcp.json" || ts[0].Format.Name != "claude" || ts[1].Path != ".codex/config.toml" {
 		t.Fatalf("targets = %+v", ts)
 	}
 
 	for _, body := range []string{
-		"project = \"p\"\n[mcp]\nfile = \"mcp\"\n",
-		"project = \"p\"\n[mcp]\n[mcp.targets]\n\".mcp.json\" = \"claude\"\n",
-		"project = \"p\"\n[mcp]\nfile = \"mcp\"\n[mcp.targets]\n\".mcp.json\" = \"cursor\"\n",
-		"project = \"p\"\n[mcp]\nfile = \"mcp\"\n[mcp.targets]\n\"../x.json\" = \"claude\"\n",
-		"project = \"p\"\n[files]\n\".mcp.json\" = \"mcp.json\"\n[mcp]\nfile = \"mcp\"\n[mcp.targets]\n\".mcp.json\" = \"claude\"\n",
+		"project = \"p\"\n[mcp]\ntools = [\"cursor\"]\n",
+		"project = \"p\"\n[mcp]\n[mcp.targets]\n\".mcp.json\" = \"cursor\"\n",
+		"project = \"p\"\n[files]\n\".mcp.json\" = \"mcp.json\"\n[mcp]\ntools = [\"claude\"]\n",
 	} {
 		if _, err := FindRepo(writeRepo(t, body)); err == nil {
 			t.Errorf("expected an error for:\n%s", body)
@@ -97,16 +95,43 @@ func TestMCPTargets(t *testing.T) {
 
 func TestWriteRepoKeepsMCP(t *testing.T) {
 	dir := t.TempDir()
-	in := &Repo{Project: "p", Files: map[string]string{".env": "root.env"}, MCP: &MCP{File: "mcp", Targets: map[string]string{".mcp.json": "claude"}}}
+	in := &Repo{Project: "p", Files: map[string]string{".env": "root.env"}}
+	in.SetTool("codex", true)
+	in.SetTool("claude", true)
 	if err := WriteRepo(dir, in); err != nil {
 		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, RepoFile))
+	if !strings.Contains(string(data), "tools = [\"claude\", \"codex\"]") {
+		t.Fatalf("tools not written in order:\n%s", data)
 	}
 	r, err := FindRepo(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.MCP == nil || r.MCP.File != "mcp" || r.MCP.Targets[".mcp.json"] != "claude" {
+	ts := r.Targets()
+	if len(ts) != 2 || ts[0].Path != ".mcp.json" || ts[1].Path != ".codex/config.toml" {
+		t.Fatalf("targets = %+v", ts)
+	}
+	if !r.Remove(".codex/config.toml") || r.HasTool("codex") || !r.Remove(".mcp.json") || r.MCP != nil {
+		t.Fatalf("Remove left %+v", r.MCP)
+	}
+}
+
+func TestOldMCPTargetsBecomeTools(t *testing.T) {
+	r, err := FindRepo(writeRepo(t, "project = \"p\"\n[mcp]\nfile = \"mcp\"\n[mcp.targets]\n\".mcp.json\" = \"claude\"\n\".agents/plugins/b/mcp_config.json\" = \"antigravity\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.HasTool("claude") || !r.HasTool("antigravity") || len(r.MCP.Tools) != 2 {
 		t.Fatalf("mcp = %+v", r.MCP)
+	}
+	if _, ok := r.Target(".agents/mcp_config.json"); !ok {
+		t.Fatal("antigravity should use its project path")
+	}
+	empty, err := FindRepo(writeRepo(t, "project = \"p\"\n[mcp]\nfile = \"mcp\"\n"))
+	if err != nil || empty.MCP != nil {
+		t.Fatalf("empty [mcp]: %v %+v", err, empty)
 	}
 }
 
