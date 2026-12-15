@@ -10,3 +10,7 @@ scripts
 server/data
 server/public
 server/test
+**/.env
+**/.env.*
+local.mk
+docker-compose.override.yml
