@@ -8,7 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "deploy": "astro build && wrangler pages deploy dist --project-name envslot"
+    "deploy": "astro build && wrangler deploy --assets=dist --name envslot-docs --compatibility-date 2026-12-01"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",

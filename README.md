@@ -29,10 +29,10 @@ cli/      Go + Cobra, single static binary
 
 | Platform | | Cost |
 |---|---|---|
-| [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jbrocksfellas/envslot) | Workers + D1, [guide](https://envslot.pages.dev/guides/cloudflare/) | free plan |
-| [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jbrocksfellas/envslot) | image + 1 GB disk, [guide](https://envslot.pages.dev/guides/render/) | Starter instance |
-| Railway | image + volume, [guide](https://envslot.pages.dev/guides/railway/) | usage-based |
-| Fly.io | `fly launch` with [`fly.toml`](fly.toml), [guide](https://envslot.pages.dev/guides/fly/) | usage-based |
+| [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jbrocksfellas/envslot) | Workers + D1, [guide](https://envslot.roamingdev.com/guides/cloudflare/) | free plan |
+| [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jbrocksfellas/envslot) | image + 1 GB disk, [guide](https://envslot.roamingdev.com/guides/render/) | Starter instance |
+| Railway | image + volume, [guide](https://envslot.roamingdev.com/guides/railway/) | usage-based |
+| Fly.io | `fly launch` with [`fly.toml`](fly.toml), [guide](https://envslot.roamingdev.com/guides/fly/) | usage-based |
 
 Each asks for (or generates) a **master key** (32 bytes, base64: `openssl rand -base64 32`) and a **setup token**. Save the master key in your password manager: **losing it means losing every stored file.** Then open `/setup` on the new URL and create the first admin.
 
@@ -197,7 +197,7 @@ Full documentation lives in `docs/`, built with [Astro Starlight](https://starli
 ```sh
 make docs-dev     # http://localhost:4321, regenerates the CLI reference first
 make docs-build   # static site in docs/dist
-cd docs && npm run deploy   # Cloudflare Pages → https://envslot.pages.dev
+cd docs && npm run deploy   # Cloudflare Workers → https://envslot.roamingdev.com
 ```
 
 The CLI reference (`docs/src/content/docs/reference/cli/`) is generated from the Cobra commands by `make docs-cli`. Don't edit those files by hand.

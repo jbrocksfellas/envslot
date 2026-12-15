@@ -5,8 +5,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 import starlightLlmsTxt from 'starlight-llms-txt';
 
 export default defineConfig({
-	// Change this when the docs move to a custom domain.
-	site: 'https://envslot.pages.dev',
+	site: 'https://envslot.roamingdev.com',
 	devToolbar: { enabled: false },
 	integrations: [
 		starlight({

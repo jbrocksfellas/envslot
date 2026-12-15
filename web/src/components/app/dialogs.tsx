@@ -775,7 +775,7 @@ export function ConnectCliDialog({
           Don't have the CLI yet? See{" "}
           <a
             className="underline underline-offset-2"
-            href="https://envslot.pages.dev/install/"
+            href="https://envslot.roamingdev.com/install/"
             target="_blank"
             rel="noreferrer"
           >
