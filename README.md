@@ -26,7 +26,7 @@ envslot push   # uploads your changes as a new version
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jbrocksfellas/envslot)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jbrocksfellas/envslot)
 
-Or with Docker:
+Also runs on [Railway](https://envslot.roamingdev.com/guides/railway/) and [Fly.io](https://envslot.roamingdev.com/guides/fly/), or anywhere with Docker:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/jbrocksfellas/envslot/main/docker-compose.yml
@@ -35,7 +35,7 @@ export ENVSLOT_SETUP_TOKEN=$(openssl rand -hex 16)
 docker compose up -d
 ```
 
-Open `http://<host>:8080/setup` and create the first admin. For Railway, Fly.io, TLS, backups and every setting, see the [hosting guides](https://envslot.roamingdev.com/guides/docker/).
+Open `http://<host>:8080/setup` and create the first admin. For TLS, backups and every setting, see the [Docker guide](https://envslot.roamingdev.com/guides/docker/).
 
 ### 2. Install the CLI
 
