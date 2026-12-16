@@ -40,10 +40,11 @@ Open `http://<host>:8080/setup` and create the first admin. For TLS, backups and
 ### 2. Install the CLI
 
 ```sh
-make cli   # needs Go 1.26+, builds dist/envslot; copy it onto your PATH
+curl -fsSL https://raw.githubusercontent.com/jbrocksfellas/envslot/main/scripts/install.sh | sh   # macOS, Linux
+npm i -g envslot                                                                                  # anywhere with Node
 ```
 
-See [Install](https://envslot.roamingdev.com/install/) for other platforms and shell completion.
+Also on Homebrew (`brew install --cask jbrocksfellas/tap/envslot`), Scoop and PowerShell. See [Install](https://envslot.roamingdev.com/install/) for every option and shell completion.
 
 ### 3. Use it in a repo
 
