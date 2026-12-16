@@ -77,17 +77,26 @@ The servers come from the environment's MCP servers file named `mcp`.
 
 ## Changing servers
 
-The servers in envslot are the source of truth, so `envslot push` never uploads these files. To change a server, edit it in the web UI and pull. If you'd rather edit a local file, import it afterwards:
+Edit a server in the web UI and pull, or edit one of the target files and push:
 
 ```sh
-envslot mcp import .mcp.json            # add new servers, update changed ones
-envslot mcp import .mcp.json --replace  # also remove servers that aren't in the file
-envslot pull                            # write the change into the other formats
+envslot push            # uploads the edited config, then rewrites the other formats
+envslot push .mcp.json  # push only this config
 ```
 
-If you change the servers in a target file and pull without importing, the pull skips that file rather than overwrite your edit. `pull --force` overwrites it anyway.
+Push makes envslot match the file you edited: servers you added or changed are uploaded, and servers you deleted are removed. If you edited two target files differently, push stops and asks you to push one of them. If someone changed the servers in envslot since your last pull, push reports a conflict; merge with `envslot mcp import <path>` and pull, or overwrite with `push --force`.
 
-`import` reads only what all the formats share: commands, arguments, environment variables, URLs and headers. Tool-specific settings, such as Codex's `startup_timeout_sec` or a server marked `disabled`, are listed when you import and aren't kept.
+To merge in a config without removing anything, such as one outside the repo, import it:
+
+```sh
+envslot mcp import ~/.codex/config.toml            # add new servers, update changed ones
+envslot mcp import ~/.codex/config.toml --replace  # also remove servers that aren't in the file
+envslot pull                                       # write the change into the other formats
+```
+
+If you change the servers in a target file and pull before pushing, the pull skips that file rather than overwrite your edit. `pull --force` overwrites it anyway.
+
+envslot keeps only what all the formats share: commands, arguments, environment variables, URLs and headers. Tool-specific settings, such as Codex's `startup_timeout_sec` or a server marked `disabled`, are left out when you push or import.
 
 ## Notes
 

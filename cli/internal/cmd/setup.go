@@ -601,7 +601,7 @@ func offerPush(paths []string) error {
 		}
 		return pushPaths(paths)
 	}
-	fmt.Println("Next: `envslot push` to upload them (MCP configs: `envslot mcp import <path>`).")
+	fmt.Println("Next: `envslot push` to upload them.")
 	return nil
 }
 

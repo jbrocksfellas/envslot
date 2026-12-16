@@ -59,7 +59,7 @@ Optional. Writes the servers in the environment's `mcp` file into each listed to
 
 A tool's path can't also be in `[files]`. Older files with `file` and `[mcp.targets]` still load: each target counts as its tool, at the path above.
 
-`pull` replaces only the MCP section of each config and keeps the rest of the file. `push` skips the targets; use `envslot mcp import` to upload changes made in one of them.
+`pull` replaces only the MCP section of each config and keeps the rest of the file. `push` uploads the servers from a target you edited and writes them into the other targets.
 
 ## envslot.local.toml
 
