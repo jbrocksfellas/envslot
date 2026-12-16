@@ -176,6 +176,7 @@ func (s *Syncer) Push(only map[string]bool, force bool, message string) ([]Resul
 		s.record(m, res.Version, loc.hash)
 		results = append(results, Result{m, Pushed, fmt.Sprintf("v%d", res.Version)})
 	}
+	results = append(results, s.pushMCP(remote, only, force, message)...)
 	if err := s.State.Save(); err != nil {
 		return results, err
 	}

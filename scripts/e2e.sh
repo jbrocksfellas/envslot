@@ -112,19 +112,27 @@ as owner pull >/dev/null
 grep -q 'model = "o5"' .codex/config.toml && grep -q '^\[mcp_servers.browser\]' .codex/config.toml && pass "codex config merged, other settings kept"
 grep -q '"type": "local"' opencode.json && grep -q 'secret-1' .agents/mcp_config.json && pass "opencode and antigravity files written"
 OUT=$(as owner status); [[ $(grep -c "in sync" <<<"$OUT") == 4 ]] && pass "all 4 targets in sync" || fail "status: $OUT"
-OUT=$(as owner push .mcp.json 2>&1 || true)
-[[ $OUT == *"mcp import"* ]] && pass "push refuses generated MCP files" || fail "push .mcp.json: $OUT"
+as owner push | grep -q "unchanged" && pass "push leaves unedited MCP configs alone"
 cat > .mcp.json <<'JSON'
 {"mcpServers": {"browser": {"command": "npx", "args": ["-y", "@playwright/mcp"], "env": {"TOKEN": "secret-1"}}, "docs": {"type": "http", "url": "https://example.com/mcp"}}}
 JSON
 as owner status | grep -q "local edits" && pass "status notices local MCP edits"
 expect_fail as owner pull && pass "pull won't overwrite local MCP edits"
-as owner mcp import .mcp.json | grep -q "added docs" && as owner pull >/dev/null
-grep -q '^\[mcp_servers.docs\]' .codex/config.toml && grep -q '"type": "remote"' opencode.json && pass "imported edit reaches every format"
-echo '{"mcpServers": {"docs": {"type": "http", "url": "https://example.com/mcp"}}}' > "$WORK/only-docs.json"
-as owner mcp import "$WORK/only-docs.json" --format claude --replace | grep -q "removed browser" && as owner pull >/dev/null
-! grep -q browser .codex/config.toml && ! grep -q browser .mcp.json && pass "--replace removes servers everywhere"
-[[ $(as owner history mcp | grep -c '^v') == 3 ]] && pass "mcp file has 3 versions"
+as owner push .mcp.json | grep -q "pushed" && pass "push uploads an edited .mcp.json"
+grep -q '^\[mcp_servers.docs\]' .codex/config.toml && grep -q '"type": "remote"' opencode.json && pass "pushed edit reaches every format"
+OUT=$(as owner status); [[ $(grep -c "in sync" <<<"$OUT") == 4 ]] && pass "all 4 targets in sync after push" || fail "status: $OUT"
+echo '{"mcpServers": {"docs": {"type": "http", "url": "https://example.com/mcp"}}}' > .mcp.json
+as owner push >/dev/null
+! grep -q browser .codex/config.toml && ! grep -q browser opencode.json && pass "push removes deleted servers everywhere"
+echo '{"mcpServers": {"a": {"command": "a"}}}' > .mcp.json
+sed -i 's/"docs"/"b"/' opencode.json
+OUT=$(as owner push 2>&1 || true)
+[[ $OUT == *"more than one MCP config"* ]] && pass "push refuses two different MCP edits" || fail "push: $OUT"
+as owner pull --force >/dev/null
+echo '{"mcpServers": {"extra": {"command": "extra"}}}' > "$WORK/extra.json"
+as owner mcp import "$WORK/extra.json" --format claude | grep -q "added extra" && as owner pull >/dev/null
+grep -q '^\[mcp_servers.extra\]' .codex/config.toml && grep -q docs .mcp.json && pass "import merges a config from outside the repo"
+[[ $(as owner history mcp | grep -c '^v') == 4 ]] && pass "mcp file has 4 versions"
 
 echo "guided setup"
 REPO_C="$WORK/repo-guided"; mkdir -p "$REPO_C/apps/api" "$REPO_C/node_modules/x"; cd "$REPO_C"
