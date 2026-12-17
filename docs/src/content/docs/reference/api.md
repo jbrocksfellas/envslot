@@ -102,7 +102,7 @@ List grants, optionally for one `?user=`, or add and remove them with `{"user", 
 
 ### `GET /tokens`, `POST /tokens`, `DELETE /tokens/{id}`
 
-List your own tokens, create a machine token from `{"name", "project", "env", "role", "ttl_days"}`, or revoke one of yours.
+List your own tokens, create a machine token from `{"name", "project", "env", "role", "ttl_days"}`, or revoke one of yours. Set `project` to `*` for every project, and `env` to `@me` for your own personal environment. Creating returns `{"token", "id", "project", "env"}`.
 
 ### `GET /audit`
 

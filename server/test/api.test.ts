@@ -309,6 +309,71 @@ describe("machine tokens", () => {
     expect((await call("GET", "/api/v1/projects", t)).status).toBe(403);
   });
 
+  const putIn = (token: string, project: string, env: string, content: string) =>
+    call("PUT", `/api/v1/file?project=${project}&env=${env}&name=root.env`, token, { content: enc(content), base_version: 0 });
+  const pullFrom = (token: string, project: string, env: string) => call("GET", `/api/v1/pull?project=${project}&env=${env}`, token);
+
+  test("personal environments in every project never reach shared ones, even for an admin", async () => {
+    await call("POST", "/api/v1/projects", admin, { slug: "api", group: "acme" });
+    await call("POST", "/api/v1/envs/personal?project=acme/web", admin, {});
+    await putIn(admin, "acme/web", "owner", "MINE=1");
+    await putIn(admin, "acme/web", "production", "P=1");
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "read" });
+    await call("POST", "/api/v1/envs/personal?project=acme/web", collab, {});
+
+    const r = await call("POST", "/api/v1/tokens", admin, { name: "agent", project: "*", env: "@me", role: "write" });
+    expect(r.json).toMatchObject({ project: "*", env: "@me" });
+    const t = r.json.token;
+
+    expect(dec((await pullFrom(t, "acme/web", "owner")).json.files[0].content)).toBe("MINE=1");
+    expect((await pullFrom(t, "acme/web", "production")).status).toBe(404);
+    expect((await pullFrom(t, "acme/web", "development")).status).toBe(404);
+    expect((await pullFrom(t, "acme/web", "sam")).status).toBe(404);
+    expect((await call("GET", "/api/v1/envs?project=acme/web", t)).json.map((e: any) => e.slug)).toEqual(["owner"]);
+
+    const created = await call("POST", "/api/v1/envs/personal?project=acme/api", t, {});
+    expect(created.json).toMatchObject({ slug: "owner", created: true });
+    expect((await putIn(t, "acme/api", "owner", "NEW=1")).status).toBe(200);
+    expect((await call("POST", "/api/v1/envs/personal?project=acme/web", t, { user: "sam" })).status).toBe(403);
+    expect((await call("POST", "/api/v1/envs/personal?project=acme/web", t, { copy_from: "production" })).status).toBe(403);
+    expect((await call("GET", "/api/v1/projects", t)).status).toBe(403);
+    expect((await call("POST", "/api/v1/tokens", t, { name: "x", project: "*", env: "@me", role: "read" })).status).toBe(403);
+
+    const listed = (await call("GET", "/api/v1/tokens", admin)).json.find((x: any) => x.name === "agent");
+    expect(listed).toMatchObject({ target: "*:@me", role_cap: "write" });
+  });
+
+  test("a named environment in every project, capped by the creator's own access", async () => {
+    await call("POST", "/api/v1/projects", admin, { slug: "api", group: "acme" });
+    await call("POST", "/api/v1/projects", admin, { slug: "secret", group: "acme" });
+    await putIn(admin, "acme/web", "development", "WEB=1");
+    await putIn(admin, "acme/api", "development", "API=1");
+    await putIn(admin, "acme/secret", "development", "S=1");
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "write" });
+    await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/api", role: "read" });
+    await call("PATCH", "/api/v1/env?project=acme/api&env=development", admin, { protected: false });
+    await call("POST", "/api/v1/envs/personal?project=acme/web", collab, {});
+
+    const t = (await call("POST", "/api/v1/tokens", collab, { name: "ci", project: "*", env: "development", role: "write" })).json.token;
+    expect(dec((await pullFrom(t, "acme/web", "development")).json.files[0].content)).toBe("WEB=1");
+    expect(dec((await pullFrom(t, "acme/api", "development")).json.files[0].content)).toBe("API=1");
+    expect((await call("PUT", "/api/v1/file?project=acme/api&env=development&name=root.env", t, { content: enc("API=2"), base_version: 1 })).status).toBe(403);
+    expect((await pullFrom(t, "acme/secret", "development")).status).toBe(404);
+    expect((await pullFrom(t, "acme/web", "production")).status).toBe(404);
+    expect((await pullFrom(t, "acme/web", "sam")).status).toBe(404);
+
+    const owner = (await call("POST", "/api/v1/tokens", admin, { name: "o", project: "*", env: "sam", role: "read" })).json.token;
+    expect((await pullFrom(owner, "acme/web", "sam")).status).toBe(404);
+    expect((await call("POST", "/api/v1/tokens", admin, { name: "bad", project: "*", env: "Not A Slug", role: "read" })).status).toBe(400);
+  });
+
+  test("@me for a single project resolves to the caller's personal environment", async () => {
+    const r = await call("POST", "/api/v1/tokens", admin, { name: "mine", project: "acme/web", env: "@me", role: "read" });
+    expect(r.json).toMatchObject({ project: "acme/web", env: "owner" });
+    expect((await pullFrom(r.json.token, "acme/web", "owner")).status).toBe(200);
+    expect((await pullFrom(r.json.token, "acme/web", "production")).status).toBe(404);
+  });
+
   test("collaborator cannot mint tokens beyond their access", async () => {
     await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "read" });
     expect((await call("POST", "/api/v1/tokens", collab, { name: "x", project: "acme/web", env: "production", role: "read" })).status).toBe(404);

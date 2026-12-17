@@ -12,13 +12,18 @@ Manage your tokens (machine tokens for servers/CI).
 
 | Subcommand | Description |
 |---|---|
-| [`create`](#envslot-token-create) | Create a machine token limited to one environment |
+| [`create`](#envslot-token-create) | Create a machine token for one environment, or the same environment in every project |
 | [`ls`](#envslot-token-ls) | List your tokens and sessions |
 | [`revoke`](#envslot-token-revoke) | Revoke one of your tokens |
 
 ## envslot token create
 
-Create a machine token limited to one environment.
+Create a machine token for servers, CI and agents.
+
+Without `--all-projects` it reaches one environment of one project. With `--all-projects` it reaches
+the same environment in every project you can see, including projects created later.
+`--env` @me means your own personal environment, so the token never reaches development,
+production or anyone else's environment. A token never gets more access than you have.
 
 ```sh
 envslot token create <name> [flags]
@@ -28,11 +33,14 @@ envslot token create <name> [flags]
 
 ```sh
 envslot token create prod-vm-1 --project acme/web --env production --role read
+envslot token create laptop-agent --all-projects --env @me --role write
+envslot token create ci --all-projects --env development
 ```
 
 ### Flags
 
 ```
+      --all-projects   reach --env in every project instead of one (default env: @me, your own)
       --role string    read or write (default "read")
       --ttl-days int   expire after N days (default: never)
 ```

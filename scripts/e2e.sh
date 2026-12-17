@@ -98,6 +98,18 @@ OUT=$(env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN ENVSLOT_STATE_DIR="$WORK/s
 as owner token revoke vm1 >/dev/null && pass "token revoked by name"
 expect_fail env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN "$BIN" pull -e production && pass "revoked token rejected"
 
+echo "machine token for every project"
+as owner project create api --group acme >/dev/null
+TOKEN=$(as owner token create agent --all-projects --env @me --role write | grep -o 'esm_[A-Za-z0-9_-]*' | head -1)
+mt() { env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN ENVSLOT_ENV=@me ENVSLOT_CONFIG_DIR="$WORK/config-agent" ENVSLOT_STATE_DIR="$WORK/state-agent" "$BIN" "$@"; }
+AGENT="$WORK/agent"; mkdir -p "$AGENT"; cp "$REPO_A/envslot.toml" "$AGENT/"; cd "$AGENT"
+echo "MINE=1" > .env
+mt push .env >/dev/null 2>&1 && [[ $(as owner cat root.env -e owner) == "MINE=1" ]] && pass "every-project token pushed to the admin's own environment"
+expect_fail mt pull -e production && expect_fail mt pull -e development && pass "every-project @me token never reaches shared environments"
+mt pull -p acme/api >/dev/null 2>&1 && as owner env ls -p acme/api | grep -qE '^owner ' && pass "same token works in another project"
+as owner token ls | grep -q "every project:your own env (write)" && pass "token ls shows the every-project scope"
+as owner token revoke agent >/dev/null
+
 echo "mcp servers"
 REPO_M="$WORK/repo-mcp"; mkdir -p "$REPO_M/.codex"; cd "$REPO_M"
 cat > .mcp.json <<'JSON'

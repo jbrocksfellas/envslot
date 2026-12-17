@@ -5,11 +5,26 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"envslot/internal/client"
+	"envslot/internal/config"
 )
+
+const allProjects = "*"
+
+func tokenScope(target string) string {
+	rest, ok := strings.CutPrefix(target, allProjects+":")
+	if !ok {
+		return target
+	}
+	if rest == config.PersonalEnv {
+		return "every project:your own env"
+	}
+	return "every project:" + rest
+}
 
 func queryEnv(c *ctx) url.Values { return client.EnvQuery(c.project, c.env) }
 
@@ -428,29 +443,55 @@ func tokenCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "token", Short: "Manage your tokens (machine tokens for servers/CI)"}
 	var role string
 	var ttl int
+	var everyProject bool
 	create := &cobra.Command{
-		Use: "create <name>", Short: "Create a machine token limited to one environment", Args: cobra.ExactArgs(1),
-		Example: "  envslot token create prod-vm-1 --project acme/web --env production --role read",
+		Use:   "create <name>",
+		Short: "Create a machine token for one environment, or the same environment in every project",
+		Long: "Create a machine token for servers, CI and agents.\n\n" +
+			"Without --all-projects it reaches one environment of one project. With --all-projects it reaches\n" +
+			"the same environment in every project you can see, including projects created later.\n" +
+			"--env @me means your own personal environment, so the token never reaches development,\n" +
+			"production or anyone else's environment. A token never gets more access than you have.",
+		Example: "  envslot token create prod-vm-1 --project acme/web --env production --role read\n" +
+			"  envslot token create laptop-agent --all-projects --env @me --role write\n" +
+			"  envslot token create ci --all-projects --env development",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := load(false, true, true)
+			c, err := load(false, !everyProject, false)
 			if err != nil {
 				return err
 			}
-			body := map[string]any{"name": args[0], "project": c.project, "env": c.env, "role": role}
+			project, env := c.project, c.env
+			if everyProject {
+				project, env = allProjects, flagEnv
+			}
+			if env == "" {
+				env = config.PersonalEnv
+			}
+			body := map[string]any{"name": args[0], "project": project, "env": env, "role": role}
 			if ttl > 0 {
 				body["ttl_days"] = ttl
 			}
-			var res struct{ Token string }
+			var res struct{ Token, Project, Env string }
 			if err := c.client.Do("POST", "/tokens", nil, body, &res); err != nil {
 				return err
 			}
-			fmt.Printf("Machine token for %s:%s (%s). Shown once:\n\n  %s\n\nOn the machine:\n  export ENVSLOT_SERVER=%s\n  export ENVSLOT_TOKEN=%s\n  envslot pull\n",
-				c.project, c.env, role, res.Token, c.server, res.Token)
+			if res.Project == "" {
+				res.Project, res.Env = project, env
+			}
+			scope := tokenScope(res.Project + ":" + res.Env)
+			pull := fmt.Sprintf("  envslot pull --project %s --env %s", res.Project, res.Env)
+			if res.Project == allProjects {
+				pull = fmt.Sprintf("  export ENVSLOT_ENV=%s\n  envslot pull   # in any repo with %s", res.Env, config.RepoFile)
+			}
+			fmt.Printf("Machine token for %s (%s). Shown once:\n\n  %s\n\nOn the machine:\n  export ENVSLOT_SERVER=%s\n  export ENVSLOT_TOKEN=%s\n%s\n",
+				scope, role, res.Token, c.server, res.Token, pull)
 			return nil
 		},
 	}
 	create.Flags().StringVar(&role, "role", "read", "read or write")
 	create.Flags().IntVar(&ttl, "ttl-days", 0, "expire after N days (default: never)")
+	create.Flags().BoolVar(&everyProject, "all-projects", false, "reach --env in every project instead of one (default env: @me, your own)")
 
 	cmd.AddCommand(
 		&cobra.Command{
@@ -473,7 +514,7 @@ func tokenCmd() *cobra.Command {
 				for _, t := range tokens {
 					scope := "your access"
 					if t.T != nil {
-						scope = *t.T + " (" + *t.R + ")"
+						scope = tokenScope(*t.T) + " (" + *t.R + ")"
 					}
 					name := t.Name
 					if t.Current == 1 {

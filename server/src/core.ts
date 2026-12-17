@@ -20,6 +20,8 @@ export const USERNAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 export const FILE_NAME_RE = /^(?!.*\.\.)(?!\/)[A-Za-z0-9._\/-]{1,200}(?<!\/)$/;
 export const MAX_FILE_BYTES = 1024 * 1024;
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+export const ALL_PROJECTS = "*";
+export const MY_ENV = "@me";
 const DEVICE_TTL_MS = 10 * 60 * 1000;
 export const DEVICE_POLL_SECONDS = 2;
 const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
@@ -45,6 +47,7 @@ export interface TokenRow {
   kind: TokenKind;
   name: string;
   environment_id: number | null;
+  env_scope: string | null;
   role_cap: "read" | "write" | null;
   expires_at: number | null;
   last_used_at: number | null;
@@ -289,18 +292,20 @@ export class Core {
     environmentId: number | null,
     roleCap: "read" | "write" | null,
     ttlMs: number | null,
+    envScope: string | null = null,
   ) {
     const raw = newToken(kind === "machine" ? "esm" : "es");
     const now = this.now();
     const expires = ttlMs ? now + ttlMs : null;
     await this.db.run(
-      `INSERT INTO tokens (user_id, kind, name, token_hash, environment_id, role_cap, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tokens (user_id, kind, name, token_hash, environment_id, env_scope, role_cap, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       userId,
       kind,
       name.slice(0, 100),
       await hashToken(raw),
       environmentId,
+      envScope,
       roleCap,
       expires,
       now,
@@ -343,6 +348,17 @@ export class Core {
     if (this.isMachine(a)) throw forbidden("machine tokens can only read or write files in their environment");
   }
 
+  private asHuman(a: Actor): Actor {
+    return { ...a, token: { ...a.token, kind: "cli" } };
+  }
+
+  private tokenReaches(t: TokenRow, e: Environment) {
+    if (t.environment_id !== null) return t.environment_id === e.id;
+    if (t.env_scope === MY_ENV) return e.owner_id === t.user_id;
+    if (t.env_scope) return e.owner_id === null && e.slug === t.env_scope;
+    return false;
+  }
+
   requireAdmin(a: Actor) {
     this.requireHuman(a);
     if (!a.user.is_admin) throw forbidden("admin only");
@@ -377,9 +393,8 @@ export class Core {
 
   async roleOnEnv(a: Actor, p: Project, e: Environment): Promise<Role | null> {
     if (this.isMachine(a)) {
-      if (a.token.environment_id !== e.id) return null;
-      const human = { ...a, token: { ...a.token, kind: "cli" as const } };
-      return minRole(await this.roleOnEnv(human, p, e), a.token.role_cap);
+      if (!this.tokenReaches(a.token, e)) return null;
+      return minRole(await this.roleOnEnv(this.asHuman(a), p, e), a.token.role_cap);
     }
     if (a.user.is_admin) return "admin";
     const direct = await this.grantOn(a, "environment", e.id);
@@ -600,6 +615,10 @@ export class Core {
     const p = await this.projectByRef(ref);
     if (!p) throw notFound(`project "${ref}"`);
     if (this.isMachine(a)) {
+      if (a.token.env_scope) {
+        if (await this.canSeeProject(this.asHuman(a), p)) return p;
+        throw notFound(`project "${ref}"`);
+      }
       const e = await this.db.first<{ project_id: number }>("SELECT project_id FROM environments WHERE id = ?", a.token.environment_id);
       if (e?.project_id === p.id) return p;
       throw notFound(`project "${ref}"`);
@@ -688,7 +707,7 @@ export class Core {
 
   /** Returns the user's personal environment in a project, creating it (optionally as a copy of another environment) if needed. */
   async personalEnv(a: Actor, projectRef: string, opts: { user?: string; copyFrom?: string } = {}) {
-    this.requireHuman(a);
+    if (this.isMachine(a) && (a.token.env_scope !== MY_ENV || opts.user || opts.copyFrom)) this.requireHuman(a);
     const p = await this.getProject(a, projectRef);
     let owner = a.user;
     if (opts.user && opts.user !== a.user.username) {
@@ -1019,9 +1038,10 @@ export class Core {
   async listTokens(a: Actor) {
     this.requireHuman(a);
     return this.db.all<TokenRow & { target: string | null; current: number }>(
-      `SELECT t.id, t.user_id, t.kind, t.name, t.environment_id, t.role_cap, t.expires_at, t.last_used_at, t.created_at,
+      `SELECT t.id, t.user_id, t.kind, t.name, t.environment_id, t.env_scope, t.role_cap, t.expires_at, t.last_used_at, t.created_at,
+         CASE WHEN t.env_scope IS NOT NULL THEN '${ALL_PROJECTS}:' || t.env_scope ELSE
          (SELECT COALESCE(g.slug || '/', '') || p.slug || ':' || e.slug FROM environments e JOIN projects p ON p.id = e.project_id
-            LEFT JOIN groups g ON g.id = p.group_id WHERE e.id = t.environment_id) AS target,
+            LEFT JOIN groups g ON g.id = p.group_id WHERE e.id = t.environment_id) END AS target,
          t.id = ? AS current
        FROM tokens t WHERE t.user_id = ? AND (t.expires_at IS NULL OR t.expires_at > ?) ORDER BY t.created_at DESC`,
       a.token.id,
@@ -1034,10 +1054,18 @@ export class Core {
     this.requireHuman(a);
     if (!name.trim()) throw bad("token name required");
     if (role !== "read" && role !== "write") throw bad("role must be read or write");
+    const ttl = ttlDays ? ttlDays * 86400_000 : null;
+    if (projectRef === ALL_PROJECTS) {
+      if (envSlug !== MY_ENV && !SLUG_RE.test(envSlug)) throw bad(`environment must be ${MY_ENV} or an environment slug`);
+      const t = await this.issueToken(a.user.id, "machine", name.trim(), null, role, ttl, envSlug);
+      await this.audit(a, "token.create", `${ALL_PROJECTS}:${envSlug}`, `${name} (${role})`);
+      return { token: t.raw, id: t.row.id, project: ALL_PROJECTS, env: envSlug };
+    }
+    if (envSlug === MY_ENV) envSlug = (await this.personalEnv(a, projectRef)).slug;
     const { env, project } = await this.getEnv(a, projectRef, envSlug, role);
-    const t = await this.issueToken(a.user.id, "machine", name.trim(), env.id, role, ttlDays ? ttlDays * 86400_000 : null);
+    const t = await this.issueToken(a.user.id, "machine", name.trim(), env.id, role, ttl);
     await this.audit(a, "token.create", `${projectPath(project)}:${env.slug}`, `${name} (${role})`);
-    return { token: t.raw, id: t.row.id };
+    return { token: t.raw, id: t.row.id, project: projectPath(project), env: env.slug };
   }
 
   async revokeToken(a: Actor, id: number) {

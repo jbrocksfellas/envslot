@@ -1,5 +1,5 @@
 import * as React from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { CpuIcon, GlobeIcon, PlusIcon, TerminalIcon, XIcon } from "lucide-react"
 import { Snippet } from "@/components/app/copy-button"
 import { useCrumbs } from "@/components/app/crumbs"
@@ -26,6 +26,7 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -43,6 +44,17 @@ import { fullDate, timeAgo } from "@/lib/format"
 import { useAction } from "@/lib/mutate"
 import { keys, useProjects, useTokens } from "@/lib/queries"
 import type { Env, Token } from "@/lib/types"
+
+const ALL_PROJECTS = "*"
+const MY_ENV = "@me"
+
+function scopeLabel(target: string | null) {
+  if (!target?.startsWith(`${ALL_PROJECTS}:`)) return target
+  const env = target.slice(ALL_PROJECTS.length + 1)
+  return `Every project · ${env === MY_ENV ? "my own env" : env}`
+}
+
+type Created = { token: string; project: string; env: string }
 
 function TokenTable({
   tokens,
@@ -90,7 +102,9 @@ function TokenTable({
               </TableCell>
               {kind === "machine" && (
                 <TableCell>
-                  <span className="font-mono text-[13px]">{t.target}</span>{" "}
+                  <span className="font-mono text-[13px]">
+                    {scopeLabel(t.target)}
+                  </span>{" "}
                   <Badge variant="outline" className="ml-1 capitalize">
                     {t.role_cap}
                   </Badge>
@@ -136,7 +150,7 @@ function NewTokenDialog({
 }: {
   open: boolean
   onOpenChange: (o: boolean) => void
-  onCreated: (t: { token: string; project: string; env: string }) => void
+  onCreated: (t: Created) => void
 }) {
   const projects = useProjects()
   const [name, setName] = React.useState("")
@@ -144,11 +158,27 @@ function NewTokenDialog({
   const [env, setEnv] = React.useState("")
   const [role, setRole] = React.useState<"read" | "write">("read")
   const [ttl, setTtl] = React.useState("0")
+  const every = project === ALL_PROJECTS
   const envs = useQuery({
     queryKey: keys.envs(project),
     queryFn: () => api<Env[]>("GET", "/envs", { query: { project } }),
-    enabled: !!project,
+    enabled: !!project && !every,
   })
+  const allEnvs = useQueries({
+    queries: (every ? (projects.data ?? []) : []).map((p) => ({
+      queryKey: keys.envs(p.path),
+      queryFn: () => api<Env[]>("GET", "/envs", { query: { project: p.path } }),
+    })),
+  })
+  const envChoices = every
+    ? [
+        ...new Set(
+          allEnvs.flatMap((q) =>
+            (q.data ?? []).filter((e) => !e.owner).map((e) => e.slug)
+          )
+        ),
+      ].sort()
+    : (envs.data ?? []).filter((e) => !e.mine).map((e) => e.slug)
   React.useEffect(() => {
     if (open) {
       setName("")
@@ -161,7 +191,7 @@ function NewTokenDialog({
 
   const create = useAction(
     () =>
-      api<{ token: string }>("POST", "/tokens", {
+      api<Created>("POST", "/tokens", {
         body: {
           name,
           project,
@@ -174,7 +204,7 @@ function NewTokenDialog({
       invalidate: [keys.tokens],
       onSuccess: (r) => {
         onOpenChange(false)
-        onCreated({ token: r.token, project, env })
+        onCreated(r)
       },
     }
   )
@@ -184,7 +214,7 @@ function NewTokenDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="New machine token"
-      description="For servers and CI. A machine token can only reach one environment, and never more than you can."
+      description="For servers, CI and agents. It reaches one environment, or the same environment in every project, and never more than you can."
       submitLabel="Create token"
       busy={create.isPending}
       disabled={!name.trim() || !project || !env}
@@ -218,6 +248,8 @@ function NewTokenDialog({
                 <SelectValue placeholder="Choose" />
               </SelectTrigger>
               <SelectContent position="popper" align="start">
+                <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
+                {!!projects.data?.length && <SelectSeparator />}
                 {(projects.data ?? []).map((p) => (
                   <SelectItem key={p.id} value={p.path}>
                     {p.path}
@@ -228,30 +260,29 @@ function NewTokenDialog({
           </Field>
           <Field>
             <FieldLabel>Environment</FieldLabel>
-            <Select
-              value={env}
-              onValueChange={setEnv}
-              disabled={!project || !envs.data?.length}
-            >
+            <Select value={env} onValueChange={setEnv} disabled={!project}>
               <SelectTrigger className="w-full">
-                <SelectValue
-                  placeholder={
-                    project && envs.data?.length === 0
-                      ? "No environments"
-                      : "Choose"
-                  }
-                />
+                <SelectValue placeholder="Choose" />
               </SelectTrigger>
               <SelectContent position="popper" align="start">
-                {(envs.data ?? []).map((e) => (
-                  <SelectItem key={e.id} value={e.slug}>
-                    {e.slug}
+                <SelectItem value={MY_ENV}>My own environment</SelectItem>
+                {!!envChoices.length && <SelectSeparator />}
+                {envChoices.map((slug) => (
+                  <SelectItem key={slug} value={slug}>
+                    {slug}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
         </div>
+        {every && env && (
+          <FieldDescription>
+            {env === MY_ENV
+              ? "Reaches your own environment in every project, including new ones. Never development, production or anyone else's."
+              : `Reaches ${env} in every project where you have access to it, including new ones.`}
+          </FieldDescription>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field>
             <FieldLabel>Access</FieldLabel>
@@ -292,11 +323,7 @@ export function TokensPage() {
   useCrumbs([{ label: "Tokens & sessions" }])
   const tokens = useTokens()
   const [open, setOpen] = React.useState(false)
-  const [created, setCreated] = React.useState<{
-    token: string
-    project: string
-    env: string
-  } | null>(null)
+  const [created, setCreated] = React.useState<Created | null>(null)
   const by = (k: Token["kind"]) =>
     (tokens.data ?? []).filter((t) => t.kind === k)
 
@@ -383,7 +410,11 @@ export function TokensPage() {
               <p className="text-muted-foreground">
                 On the machine, set these and run envslot pull in the repo:
               </p>
-              <Snippet>{`export ENVSLOT_SERVER=${window.location.origin}\nexport ENVSLOT_TOKEN=${created.token}\nenvslot pull --project ${created.project} --env ${created.env}`}</Snippet>
+              <Snippet>{`export ENVSLOT_SERVER=${window.location.origin}\nexport ENVSLOT_TOKEN=${created.token}\n${
+                created.project === ALL_PROJECTS
+                  ? `export ENVSLOT_ENV=${created.env}\nenvslot pull`
+                  : `envslot pull --project ${created.project} --env ${created.env}`
+              }`}</Snippet>
             </div>
           )}
           <DialogFooter>

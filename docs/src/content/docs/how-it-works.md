@@ -59,7 +59,7 @@ The [collaborators guide](/guides/collaborators/) has worked examples.
 
 Every request carries a bearer token. Logging in from the CLI creates a token that lasts until you log out or change your password. The web UI uses the same kind of token in a cookie, valid for seven days.
 
-Machine tokens are for servers and CI. Each is tied to one environment with a maximum role of `read` or `write`, and can expire. A machine token never has more access than the person who created it: if that person loses access to the environment, so does the token.
+Machine tokens are for servers, CI and agents. Each is tied to one environment, or to the same environment in every project, with a maximum role of `read` or `write`, and can expire. An every-project token for `@me` only reaches its creator's personal environments, never shared ones. A machine token never has more access than the person who created it: if that person loses access to an environment, so does the token.
 
 The server only stores a SHA-256 hash of each token. A leaked database doesn't hand out working credentials.
 

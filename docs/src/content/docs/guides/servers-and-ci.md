@@ -1,9 +1,9 @@
 ---
 title: Deploying to servers & CI
-description: Use machine tokens to give servers and CI pipelines access to exactly one environment.
+description: Use machine tokens to give servers, CI pipelines and agents access to one environment, or the same environment in every project.
 ---
 
-Servers and CI pipelines need their configuration too, but they shouldn't log in as you. A machine token is a credential tied to one environment, with a maximum role of `read` or `write`, and optionally an expiry date. This guide shows how to create one and use it.
+Servers and CI pipelines need their configuration too, but they shouldn't log in as you. A machine token is a credential tied to one environment, or to the same environment in every project, with a maximum role of `read` or `write`, and optionally an expiry date. This guide shows how to create one and use it.
 
 ## Creating a token
 
@@ -44,6 +44,33 @@ envslot pull -e production
 With `ENVSLOT_TOKEN` set, the CLI ignores stored logins and doesn't touch the keyring. The repository's `envslot.toml` still decides where files go.
 
 A machine token can pull files, push them if it has `write`, and use `ls`, `cat` and `history`, all within its one environment. It can't list projects or see any other environment.
+
+## One token for every project
+
+A machine you work on across many repositories, such as a dev box or a coding agent, would need a token per project. Instead, give it one token that reaches the same environment in every project:
+
+```sh
+envslot token create laptop-agent --all-projects --env @me --role write
+```
+
+`--env @me` means your own personal environment. The token reaches it in every project you can see, including projects created later, and creates it the first time it's used in a project. It never reaches `development`, `production` or anyone else's environment, even if your account is an admin, so a leaked token can't expose shared secrets.
+
+On the machine, set `ENVSLOT_ENV=@me` so the CLI uses your own environment even where a repository's `envslot.toml` names another one:
+
+```sh
+export ENVSLOT_SERVER=https://envslot.example.com
+export ENVSLOT_TOKEN=esm_k3J…
+export ENVSLOT_ENV=@me
+envslot pull   # in any repository with an envslot.toml
+```
+
+You can also name a shared environment, for example a CI token that reads `development` in every project:
+
+```sh
+envslot token create ci --all-projects --env development
+```
+
+It only reaches `development` in projects where you can reach it yourself, and never a personal environment. On the **Tokens** page, choose **All projects** as the project to do the same.
 
 ## With systemd
 
