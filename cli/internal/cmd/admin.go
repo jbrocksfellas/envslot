@@ -28,6 +28,19 @@ func tokenScope(target string) string {
 
 func queryEnv(c *ctx) url.Values { return client.EnvQuery(c.project, c.env) }
 
+func webPath(path string) string {
+	parts := strings.Split(path, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/")
+}
+
+func deleteInWeb(c *ctx, what, page string) error {
+	return fmt.Errorf("deleting %s is only possible in the web UI, so it can't happen by accident from a terminal or script:\n  %s%s",
+		what, strings.TrimRight(c.server, "/"), page)
+}
+
 func api(needProject bool, fn func(c *ctx, args []string) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		c, err := load(false, needProject, false)
@@ -74,12 +87,9 @@ func groupCmd() *cobra.Command {
 		},
 		create,
 		&cobra.Command{
-			Use: "rm <slug>", Short: "Delete an empty group (admin)", Args: cobra.ExactArgs(1),
+			Use: "rm <slug>", Short: "Show where to delete a group (deleting is web-only)", Args: cobra.ExactArgs(1),
 			RunE: api(false, func(c *ctx, args []string) error {
-				if err := c.client.Do("DELETE", "/groups/"+url.PathEscape(args[0]), nil, nil, nil); err != nil {
-					return err
-				}
-				return ok("Deleted group %s", args[0])
+				return deleteInWeb(c, "group "+args[0], "/g/"+url.PathEscape(args[0]))
 			}),
 		},
 	)
@@ -148,16 +158,9 @@ To open one to everyone on the project, run ` + "`envslot env protect developmen
 	move.Flags().StringVarP(&toGroup, "group", "g", "", "target group slug")
 
 	rm := &cobra.Command{
-		Use: "rm <project-path>", Short: "Delete a project with all its environments and files (admin)", Args: cobra.ExactArgs(1),
+		Use: "rm <project-path>", Short: "Show where to delete a project (deleting is web-only)", Args: cobra.ExactArgs(1),
 		RunE: api(false, func(c *ctx, args []string) error {
-			answer, _ := prompt(fmt.Sprintf("Type %q to delete it and all its files: ", args[0]))
-			if answer != args[0] {
-				return fmt.Errorf("aborted")
-			}
-			if err := c.client.Do("DELETE", "/project", url.Values{"project": {args[0]}}, nil, nil); err != nil {
-				return err
-			}
-			return ok("Deleted project %s", args[0])
+			return deleteInWeb(c, "project "+args[0], "/p/"+webPath(args[0])+"/-/settings")
 		}),
 	}
 	cmd.AddCommand(ls, create, move, rm)
@@ -266,17 +269,9 @@ People get their own environment automatically the first time they pull or push 
 		},
 		create, protect,
 		&cobra.Command{
-			Use: "rm <slug>", Short: "Delete an environment and its files (admin)", Args: cobra.ExactArgs(1),
+			Use: "rm <slug>", Short: "Show where to delete an environment (deleting is web-only)", Args: cobra.ExactArgs(1),
 			RunE: api(true, func(c *ctx, args []string) error {
-				target := c.project + ":" + args[0]
-				answer, _ := prompt(fmt.Sprintf("Type %q to delete it and all its files: ", target))
-				if answer != target {
-					return fmt.Errorf("aborted")
-				}
-				if err := c.client.Do("DELETE", "/env", url.Values{"project": {c.project}, "env": {args[0]}}, nil, nil); err != nil {
-					return err
-				}
-				return ok("Deleted %s", target)
+				return deleteInWeb(c, "environment "+c.project+":"+args[0], "/p/"+webPath(c.project)+"/-/settings")
 			}),
 		},
 	)
@@ -441,57 +436,7 @@ func grantsCmd() *cobra.Command {
 
 func tokenCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "token", Short: "Manage your tokens (machine tokens for servers/CI)"}
-	var role string
-	var ttl int
-	var everyProject bool
-	create := &cobra.Command{
-		Use:   "create <name>",
-		Short: "Create a machine token for one environment, or the same environment in every project",
-		Long: "Create a machine token for servers, CI and agents.\n\n" +
-			"Without --all-projects it reaches one environment of one project. With --all-projects it reaches\n" +
-			"the same environment in every project you can see, including projects created later.\n" +
-			"--env @me means your own personal environment, so the token never reaches development,\n" +
-			"production or anyone else's environment. A token never gets more access than you have.",
-		Example: "  envslot token create prod-vm-1 --project acme/web --env production --role read\n" +
-			"  envslot token create laptop-agent --all-projects --env @me --role write\n" +
-			"  envslot token create ci --all-projects --env development",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := load(false, !everyProject, false)
-			if err != nil {
-				return err
-			}
-			project, env := c.project, c.env
-			if everyProject {
-				project, env = allProjects, flagEnv
-			}
-			if env == "" {
-				env = config.PersonalEnv
-			}
-			body := map[string]any{"name": args[0], "project": project, "env": env, "role": role}
-			if ttl > 0 {
-				body["ttl_days"] = ttl
-			}
-			var res struct{ Token, Project, Env string }
-			if err := c.client.Do("POST", "/tokens", nil, body, &res); err != nil {
-				return err
-			}
-			if res.Project == "" {
-				res.Project, res.Env = project, env
-			}
-			scope := tokenScope(res.Project + ":" + res.Env)
-			pull := fmt.Sprintf("  envslot pull --project %s --env %s", res.Project, res.Env)
-			if res.Project == allProjects {
-				pull = fmt.Sprintf("  export ENVSLOT_ENV=%s\n  envslot pull   # in any repo with %s", res.Env, config.RepoFile)
-			}
-			fmt.Printf("Machine token for %s (%s). Shown once:\n\n  %s\n\nOn the machine:\n  export ENVSLOT_SERVER=%s\n  export ENVSLOT_TOKEN=%s\n%s\n",
-				scope, role, res.Token, c.server, res.Token, pull)
-			return nil
-		},
-	}
-	create.Flags().StringVar(&role, "role", "read", "read or write")
-	create.Flags().IntVar(&ttl, "ttl-days", 0, "expire after N days (default: never)")
-	create.Flags().BoolVar(&everyProject, "all-projects", false, "reach --env in every project instead of one (default env: @me, your own)")
+	create := tokenCreateCmd()
 
 	cmd.AddCommand(
 		&cobra.Command{

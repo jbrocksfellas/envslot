@@ -14,7 +14,7 @@ Manage groups (folders of projects).
 |---|---|
 | [`create`](#envslot-group-create) | Create a group (admin) |
 | [`ls`](#envslot-group-ls) | List groups |
-| [`rm`](#envslot-group-rm) | Delete an empty group (admin) |
+| [`rm`](#envslot-group-rm) | Show where to delete a group (deleting is web-only) |
 
 ## envslot group create
 
@@ -41,7 +41,7 @@ envslot group ls
 
 ## envslot group rm
 
-Delete an empty group (admin).
+Show where to delete a group (deleting is web-only).
 
 ```sh
 envslot group rm <slug>

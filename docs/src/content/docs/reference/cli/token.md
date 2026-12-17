@@ -12,7 +12,7 @@ Manage your tokens (machine tokens for servers/CI).
 
 | Subcommand | Description |
 |---|---|
-| [`create`](#envslot-token-create) | Create a machine token for one environment, or the same environment in every project |
+| [`create`](#envslot-token-create) | Create a machine token (default: your own environment) |
 | [`ls`](#envslot-token-ls) | List your tokens and sessions |
 | [`revoke`](#envslot-token-revoke) | Revoke one of your tokens |
 
@@ -20,27 +20,28 @@ Manage your tokens (machine tokens for servers/CI).
 
 Create a machine token for servers, CI and agents.
 
-Without `--all-projects` it reaches one environment of one project. With `--all-projects` it reaches
-the same environment in every project you can see, including projects created later.
-`--env` @me means your own personal environment, so the token never reaches development,
-production or anyone else's environment. A token never gets more access than you have.
+It reaches your own personal environment unless you pass `--env`, so it never reaches
+development, production or anyone else's environment by accident. Choose one project
+with `--project`, or every project (including ones created later) with `--all-projects`.
+In a terminal, anything you leave out is asked for. A token never gets more access than you have.
 
 ```sh
-envslot token create <name> [flags]
+envslot token create [name] [flags]
 ```
 
 ### Examples
 
 ```sh
-envslot token create prod-vm-1 --project acme/web --env production --role read
-envslot token create laptop-agent --all-projects --env @me --role write
-envslot token create ci --all-projects --env development
+envslot token create                                  # asks for everything
+envslot token create laptop-agent --all-projects --role write
+envslot token create prod-vm-1 -p acme/web -e production --role read
+envslot token create ci --all-projects -e development
 ```
 
 ### Flags
 
 ```
-      --all-projects   reach --env in every project instead of one (default env: @me, your own)
+      --all-projects   work in every project, including ones created later
       --role string    read or write (default "read")
       --ttl-days int   expire after N days (default: never)
 ```

@@ -348,6 +348,10 @@ export class Core {
     if (this.isMachine(a)) throw forbidden("machine tokens can only read or write files in their environment");
   }
 
+  private requireBrowser(a: Actor) {
+    if (a.token.kind !== "session") throw forbidden("deleting is only possible in the web UI");
+  }
+
   private asHuman(a: Actor): Actor {
     return { ...a, token: { ...a.token, kind: "cli" } };
   }
@@ -575,6 +579,7 @@ export class Core {
 
   async deleteGroup(a: Actor, slug: string) {
     this.requireAdmin(a);
+    this.requireBrowser(a);
     const g = await this.groupBySlug(slug);
     if (!g) throw notFound("group");
     if (await this.db.first("SELECT 1 FROM projects WHERE group_id = ?", g.id)) {
@@ -682,6 +687,7 @@ export class Core {
 
   async deleteProject(a: Actor, ref: string) {
     this.requireAdmin(a);
+    this.requireBrowser(a);
     const p = await this.projectByRef(ref);
     if (!p) throw notFound("project");
     const envs = await this.db.all<{ id: number }>("SELECT id FROM environments WHERE project_id = ?", p.id);
@@ -807,6 +813,7 @@ export class Core {
 
   async deleteEnv(a: Actor, projectRef: string, slug: string) {
     this.requireAdmin(a);
+    this.requireBrowser(a);
     const { env } = await this.getEnv(a, projectRef, slug, "admin");
     await this.db.batch(this.envDeleteStmts(env.id));
     await this.audit(a, "env.delete", `${projectRef}:${slug}`);
@@ -942,6 +949,7 @@ export class Core {
   }
 
   async deleteFile(a: Actor, projectRef: string, envSlug: string, name: string) {
+    this.requireBrowser(a);
     const { env, project } = await this.getEnv(a, projectRef, envSlug, "write");
     const f = await this.fileByName(env, name);
     if (!f) throw notFound(`file "${name}"`);

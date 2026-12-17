@@ -154,8 +154,8 @@ function NewTokenDialog({
 }) {
   const projects = useProjects()
   const [name, setName] = React.useState("")
-  const [project, setProject] = React.useState("")
-  const [env, setEnv] = React.useState("")
+  const [project, setProject] = React.useState(ALL_PROJECTS)
+  const [env, setEnv] = React.useState(MY_ENV)
   const [role, setRole] = React.useState<"read" | "write">("read")
   const [ttl, setTtl] = React.useState("0")
   const every = project === ALL_PROJECTS
@@ -182,8 +182,8 @@ function NewTokenDialog({
   React.useEffect(() => {
     if (open) {
       setName("")
-      setProject("")
-      setEnv("")
+      setProject(ALL_PROJECTS)
+      setEnv(MY_ENV)
       setRole("read")
       setTtl("0")
     }
@@ -241,7 +241,7 @@ function NewTokenDialog({
               value={project}
               onValueChange={(v) => {
                 setProject(v)
-                setEnv("")
+                setEnv(MY_ENV)
               }}
             >
               <SelectTrigger className="w-full">

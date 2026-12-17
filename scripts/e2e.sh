@@ -100,7 +100,7 @@ expect_fail env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN "$BIN" pull -e produ
 
 echo "machine token for every project"
 as owner project create api --group acme >/dev/null
-TOKEN=$(as owner token create agent --all-projects --env @me --role write | grep -o 'esm_[A-Za-z0-9_-]*' | head -1)
+TOKEN=$(as owner token create agent --all-projects --role write | grep -o 'esm_[A-Za-z0-9_-]*' | head -1)
 mt() { env ENVSLOT_SERVER=$SERVER ENVSLOT_TOKEN=$TOKEN ENVSLOT_ENV=@me ENVSLOT_CONFIG_DIR="$WORK/config-agent" ENVSLOT_STATE_DIR="$WORK/state-agent" "$BIN" "$@"; }
 AGENT="$WORK/agent"; mkdir -p "$AGENT"; cp "$REPO_A/envslot.toml" "$AGENT/"; cd "$AGENT"
 echo "MINE=1" > .env
@@ -109,6 +109,16 @@ expect_fail mt pull -e production && expect_fail mt pull -e development && pass 
 mt pull -p acme/api >/dev/null 2>&1 && as owner env ls -p acme/api | grep -qE '^owner ' && pass "same token works in another project"
 as owner token ls | grep -q "every project:your own env (write)" && pass "token ls shows the every-project scope"
 as owner token revoke agent >/dev/null
+cd "$REPO_A"; as owner token create repo-default | grep -q "Machine token for acme/web:owner (read)" \
+  && pass "token create defaults to your own environment, not the repo's development"
+expect_fail as owner token create nowhere -p acme/web --all-projects && pass "--project and --all-projects can't be combined"
+
+echo "deleting is web-only"
+OUT=$(as owner project rm acme/api 2>&1 || true)
+[[ $OUT == *"only possible in the web UI"* && $OUT == *"/p/acme/api/-/settings"* ]] && as owner env ls -p acme/api >/dev/null \
+  && pass "project rm points to the web UI and deletes nothing" || fail "project rm: $OUT"
+OUT=$(as owner env rm development -p acme/api 2>&1 || true)
+[[ $OUT == *"only possible in the web UI"* ]] && as owner env ls -p acme/api | grep -q '^development ' && pass "env rm deletes nothing"
 
 echo "mcp servers"
 REPO_M="$WORK/repo-mcp"; mkdir -p "$REPO_M/.codex"; cd "$REPO_M"

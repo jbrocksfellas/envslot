@@ -7,7 +7,13 @@ Servers and CI pipelines need their configuration too, but they shouldn't log in
 
 ## Creating a token
 
-Create a read-only token for production:
+Run it without options and the CLI asks for a name, the projects (one, or all of them), the environment and the access:
+
+```sh
+envslot token create
+```
+
+Every question defaults to the safest choice: your own personal environment and read access. A token only reaches `development`, `production` or another shared environment when you pick it, or pass it with `--env`. In scripts, give everything as options. For example, a read-only token for production:
 
 ```sh
 envslot token create prod-vm-1 -p acme/web -e production --role read --ttl-days 365
@@ -23,7 +29,7 @@ Machine token for acme/web:production (read). Shown once:
 On the machine:
   export ENVSLOT_SERVER=https://envslot.example.com
   export ENVSLOT_TOKEN=esm_k3J…
-  envslot pull
+  envslot pull --project acme/web --env production
 ```
 
 The token is only ever shown once. The server keeps a hash of it, not the token itself. You can also create machine tokens from the **Tokens** page in the web UI.
@@ -50,10 +56,10 @@ A machine token can pull files, push them if it has `write`, and use `ls`, `cat`
 A machine you work on across many repositories, such as a dev box or a coding agent, would need a token per project. Instead, give it one token that reaches the same environment in every project:
 
 ```sh
-envslot token create laptop-agent --all-projects --env @me --role write
+envslot token create laptop-agent --all-projects --role write
 ```
 
-`--env @me` means your own personal environment. The token reaches it in every project you can see, including projects created later, and creates it the first time it's used in a project. It never reaches `development`, `production` or anyone else's environment, even if your account is an admin, so a leaked token can't expose shared secrets.
+Without `--env`, the token is for your own personal environment (`@me`). It reaches it in every project you can see, including projects created later, and creates it the first time it's used in a project. It never reaches `development`, `production` or anyone else's environment, even if your account is an admin, so a leaked token can't expose shared secrets.
 
 On the machine, set `ENVSLOT_ENV=@me` so the CLI uses your own environment even where a repository's `envslot.toml` names another one:
 

@@ -48,8 +48,4 @@ Moving a project changes its path, so remember to update `project` in the `envsl
 
 ## Deleting a group
 
-A group can only be deleted once it's empty, so move or delete its projects first:
-
-```sh
-envslot group rm acme
-```
+A group can only be deleted once it's empty, so move or delete its projects first. Then open the group in the web UI and delete it there. Deleting groups, projects, environments and files is only possible in the web UI, so it can't happen by accident from a terminal or a script. `envslot group rm acme` prints a link to the right page.

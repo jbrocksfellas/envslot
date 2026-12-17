@@ -82,7 +82,7 @@ describe("default environments", () => {
       ["development", "Development", 1],
     ]);
 
-    await call("DELETE", "/api/v1/env?project=old&env=production", admin);
+    await browser("DELETE", "/api/v1/env?project=old&env=production", await session("owner", "owner-password-1"));
     core = new Core(bunDB(sqlite), core.keys, core.opts);
     expect(await slugs()).toEqual([["development", "Development", 1]]);
   });
@@ -234,7 +234,7 @@ describe("permissions", () => {
     const r = await call("PATCH", "/api/v1/project?project=acme/web", admin, { group: "other" });
     expect(r.json.path).toBe("other/web");
     expect((await call("GET", "/api/v1/envs?project=other/web", admin)).status).toBe(200);
-    expect((await call("DELETE", "/api/v1/groups/acme", admin)).status).toBe(200);
+    expect((await browser("DELETE", "/api/v1/groups/acme", await session("owner", "owner-password-1"))).status).toBe(200);
   });
 });
 
@@ -378,6 +378,27 @@ describe("machine tokens", () => {
     await call("POST", "/api/v1/grants", admin, { user: "sam", scope: "project", target: "acme/web", role: "read" });
     expect((await call("POST", "/api/v1/tokens", collab, { name: "x", project: "acme/web", env: "production", role: "read" })).status).toBe(404);
     expect((await call("POST", "/api/v1/tokens", collab, { name: "x", project: "acme/web", env: "development", role: "write" })).status).toBe(403);
+  });
+});
+
+describe("deleting", () => {
+  test("only works from a browser session, never with a CLI or machine token", async () => {
+    await call("PUT", "/api/v1/file?project=acme/web&env=development&name=root.env", admin, { content: enc("A=1"), base_version: 0 });
+    const machine = (await call("POST", "/api/v1/tokens", admin, { name: "m", project: "*", env: "development", role: "write" })).json.token;
+    for (const token of [admin, machine]) {
+      expect((await call("DELETE", "/api/v1/file?project=acme/web&env=development&name=root.env", token)).status).toBe(403);
+      expect((await call("DELETE", "/api/v1/env?project=acme/web&env=development", token)).status).toBe(403);
+      expect((await call("DELETE", "/api/v1/project?project=acme/web", token)).status).toBe(403);
+      expect((await call("DELETE", "/api/v1/groups/acme", token)).status).toBe(403);
+    }
+    const r = await call("DELETE", "/api/v1/project?project=acme/web", admin);
+    expect(r.json.error).toBe("deleting is only possible in the web UI");
+    expect((await call("GET", "/api/v1/pull?project=acme/web&env=development", admin)).status).toBe(200);
+
+    const cookie = await session("owner", "owner-password-1");
+    expect((await browser("DELETE", "/api/v1/file?project=acme/web&env=development&name=root.env", cookie)).status).toBe(200);
+    expect((await browser("DELETE", "/api/v1/project?project=acme/web", cookie)).status).toBe(200);
+    expect((await browser("DELETE", "/api/v1/groups/acme", cookie)).status).toBe(200);
   });
 });
 

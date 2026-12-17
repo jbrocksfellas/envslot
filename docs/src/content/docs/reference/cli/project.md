@@ -15,7 +15,7 @@ Manage projects.
 | [`create`](#envslot-project-create) | Create a project (admin, or group admin with `--group`) |
 | [`ls`](#envslot-project-ls) | List projects you can access |
 | [`move`](#envslot-project-move) | Move a project to another group (admin); `--group ''` to ungroup |
-| [`rm`](#envslot-project-rm) | Delete a project with all its environments and files (admin) |
+| [`rm`](#envslot-project-rm) | Show where to delete a project (deleting is web-only) |
 
 ## envslot project create
 
@@ -63,7 +63,7 @@ envslot project move <project-path> [flags]
 
 ## envslot project rm
 
-Delete a project with all its environments and files (admin).
+Show where to delete a project (deleting is web-only).
 
 ```sh
 envslot project rm <project-path>

@@ -15,7 +15,7 @@ Manage environments of a project (uses `--project` or envslot.toml).
 | [`create`](#envslot-env-create) | Create an environment, or someone's own environment with `--for` |
 | [`ls`](#envslot-env-ls) | List environments you can access |
 | [`protect`](#envslot-env-protect) | Protect an environment (only project admins and direct grants); `--off` opens it to the project |
-| [`rm`](#envslot-env-rm) | Delete an environment and its files (admin) |
+| [`rm`](#envslot-env-rm) | Show where to delete an environment (deleting is web-only) |
 
 ## envslot env create
 
@@ -72,7 +72,7 @@ envslot env protect <slug> [flags]
 
 ## envslot env rm
 
-Delete an environment and its files (admin).
+Show where to delete an environment (deleting is web-only).
 
 ```sh
 envslot env rm <slug>

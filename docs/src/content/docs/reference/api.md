@@ -19,6 +19,8 @@ The response contains a `token` and the `user`. The CLI's browser login uses two
 
 The web UI uses the same API with a session cookie instead of a bearer token. `POST /session` signs in and sets the cookie, `DELETE /session` signs out, and `GET /setup` and `POST /setup` create the first admin. Requests that use the cookie and change something must carry an `Origin` header that matches the server's host.
 
+Deleting a group, project, environment or file only works with the session cookie. With a bearer token, those `DELETE` requests return `403`, so a script or a leaked token can't delete data.
+
 ## Files
 
 These endpoints all take `project` and `env` in the query string.
@@ -41,7 +43,7 @@ Creates or updates a file. The body is `{"content", "base_version", "message", "
 
 ### `DELETE /file?name=…`
 
-Deletes the file and all of its versions.
+Deletes the file and all of its versions. Web UI session only.
 
 ### `GET /history?name=…`
 
@@ -58,7 +60,7 @@ curl -s "https://envslot.example.com/api/v1/file?project=acme/web&env=developmen
 
 ### `GET /groups`, `POST /groups`, `DELETE /groups/{slug}`
 
-List the groups you can see, create one with `{"slug", "name", "description"}`, or delete an empty one. Creating and deleting require an admin.
+List the groups you can see, create one with `{"slug", "name", "description"}`, or delete an empty one. Creating and deleting require an admin, and deleting needs a web UI session.
 
 ### `GET /projects`
 
@@ -70,7 +72,7 @@ Creates a project from `{"slug", "group", "name", "description"}`. Admins can cr
 
 ### `PATCH /project?project=…`, `DELETE /project?project=…`
 
-Rename or move a project, with `{"group": null}` to remove it from its group, or delete it with everything in it. Admin only.
+Rename or move a project, with `{"group": null}` to remove it from its group, or delete it with everything in it. Admin only, and deleting needs a web UI session.
 
 ### `GET /envs?project=…`
 
@@ -84,7 +86,7 @@ Creates an environment from `{"slug", "name", "protected"}`. Requires the admin 
 
 ### `PATCH /env`, `DELETE /env`
 
-Rename an environment, change whether it's `protected`, or delete it. Both take `project` and `env`. Changing one requires the admin role on the project; deleting one is for server admins.
+Rename an environment, change whether it's `protected`, or delete it. Both take `project` and `env`. Changing one requires the admin role on the project; deleting one is for server admins, from a web UI session.
 
 ## Users, access and tokens
 
