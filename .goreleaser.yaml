@@ -1,0 +1,99 @@
+version: 2
+
+project_name: envslot
+
+builds:
+  - id: envslot
+    dir: cli
+    binary: envslot
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - id: envslot
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+nfpms:
+  - id: envslot
+    package_name: envslot
+    file_name_template: "{{ .ConventionalFileName }}"
+    homepage: https://envslot.roamingdev.com
+    description: Sync .env files and other git-ignored secrets through your own server
+    maintainer: Gaurav Singh <88540812+jbrocksfellas@users.noreply.github.com>
+    license: MIT
+    formats: [deb, rpm, archlinux]
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/licenses/envslot/LICENSE
+
+homebrew_casks:
+  - name: envslot
+    repository:
+      owner: jbrocksfellas
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://envslot.roamingdev.com
+    description: Sync .env files and other git-ignored secrets through your own server
+    license: MIT
+    skip_upload: '{{ if index .Env "TAP_GITHUB_TOKEN" }}auto{{ else }}true{{ end }}'
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/envslot"]
+          end
+
+scoops:
+  - name: envslot
+    repository:
+      owner: jbrocksfellas
+      name: scoop-bucket
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://envslot.roamingdev.com
+    description: Sync .env files and other git-ignored secrets through your own server
+    license: MIT
+    skip_upload: '{{ if index .Env "TAP_GITHUB_TOKEN" }}auto{{ else }}true{{ end }}'
+
+aurs:
+  - name: envslot-bin
+    homepage: https://envslot.roamingdev.com
+    description: Sync .env files and other git-ignored secrets through your own server
+    maintainers:
+      - Gaurav Singh <88540812+jbrocksfellas@users.noreply.github.com>
+    license: MIT
+    private_key: '{{ .Env.AUR_KEY }}'
+    git_url: ssh://aur@aur.archlinux.org/envslot-bin.git
+    skip_upload: '{{ if index .Env "AUR_KEY" }}auto{{ else }}true{{ end }}'
+    provides: [envslot]
+    conflicts: [envslot]
+    package: |-
+      install -Dm755 ./envslot "${pkgdir}/usr/bin/envslot"
+      install -Dm644 ./LICENSE "${pkgdir}/usr/share/licenses/envslot/LICENSE"
+    commit_author:
+      name: Gaurav Singh
+      email: 88540812+jbrocksfellas@users.noreply.github.com
+
+release:
+  github:
+    owner: jbrocksfellas
+    name: envslot
+  prerelease: auto
+
+changelog:
+  use: github-native

@@ -30,6 +30,7 @@ for t in "${TARGETS[@]}"; do
       version,
       description: `The envslot CLI binary for ${os} ${cpu}. Install envslot instead.`,
       license: "MIT",
+      repository: { type: "git", url: "git+https://github.com/jbrocksfellas/envslot.git" },
       os: [os],
       cpu: [cpu],
       files: ["bin"],
@@ -51,6 +52,8 @@ node -e '
     description: "Sync .env files and other git-ignored secrets through your own server",
     keywords: ["env", "dotenv", "secrets", "cli", "mcp"],
     license: "MIT",
+    homepage: "https://envslot.roamingdev.com",
+    repository: { type: "git", url: "git+https://github.com/jbrocksfellas/envslot.git" },
     bin: { envslot: "bin/envslot.js" },
     files: ["bin"],
     engines: { node: ">=18" },
@@ -64,6 +67,9 @@ if [[ $PUBLISH != --publish ]]; then
   exit 0
 fi
 
+TAG=latest
+[[ $VERSION == *-* ]] && TAG=next
+
 # Platform packages first, so envslot never points at versions that don't exist yet.
 publish() {
   local name
@@ -72,7 +78,7 @@ publish() {
     echo "$name@$VERSION is already published"
     return
   fi
-  (cd "$1" && npm publish --access public)
+  (cd "$1" && npm publish --access public --tag "$TAG")
 }
 for dir in "$OUT"/*-*; do
   publish "$dir"

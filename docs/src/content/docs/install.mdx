@@ -1,61 +1,85 @@
 ---
 title: Install
-description: Build the envslot CLI for Linux, macOS or Windows.
+description: Install the envslot CLI on macOS, Linux, Arch Linux or Windows.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 envslot has two parts: a server you host once, and a CLI you install on every machine that needs files. This page covers the CLI. For the server, see the [Docker](/guides/docker/), [Cloudflare](/guides/cloudflare/), [Railway](/guides/railway/), [Render](/guides/render/) or [Fly.io](/guides/fly/) guides.
 
-## Building the CLI
-
-There are no prebuilt binaries yet, so you'll need to build it from source with Go 1.26 or later. From the root of the repository:
-
-```sh
-make cli
-```
-
-This produces a single static binary at `dist/envslot` for the machine you're on. It has no runtime dependencies, so you can copy it anywhere.
-
-To build for every supported platform at once:
-
-```sh
-make cli-all
-```
-
-That writes Linux, macOS and Windows binaries for both amd64 and arm64 into `dist/`.
-
-## Putting it on your PATH
+## Installing the CLI
 
 <Tabs syncKey="os">
-<TabItem label="Linux">
-
-```sh
-install -m 0755 dist/envslot-linux-amd64 ~/.local/bin/envslot
-```
-
-</TabItem>
 <TabItem label="macOS">
 
 ```sh
-install -m 0755 dist/envslot-darwin-arm64 /usr/local/bin/envslot
+brew install --cask jbrocksfellas/tap/envslot
 ```
 
-Use `envslot-darwin-amd64` on Intel Macs. If you copied the binary from another machine and macOS refuses to run it, clear the quarantine flag with `xattr -d com.apple.quarantine /usr/local/bin/envslot`.
+Or without Homebrew:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jbrocksfellas/envslot/main/scripts/install.sh | sh
+```
+
+</TabItem>
+<TabItem label="Linux">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jbrocksfellas/envslot/main/scripts/install.sh | sh
+```
+
+This installs to `/usr/local/bin` if you can write there, and to `~/.local/bin` otherwise. Each [release](https://github.com/jbrocksfellas/envslot/releases) also has `.deb` and `.rpm` packages, and Homebrew on Linux works too.
+
+</TabItem>
+<TabItem label="Arch Linux">
+
+Download the `.pkg.tar.zst` for your CPU from the [latest release](https://github.com/jbrocksfellas/envslot/releases/latest) and install it with pacman:
+
+```sh
+sudo pacman -U envslot-*-x86_64.pkg.tar.zst
+```
+
+The curl install script from the Linux tab works too.
 
 </TabItem>
 <TabItem label="Windows">
 
-Copy the binary to a folder of your own, rename it to `envslot.exe`, and add that folder to your `PATH`:
+In PowerShell:
 
 ```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\bin"
-Copy-Item dist\envslot-windows-amd64.exe "$env:USERPROFILE\bin\envslot.exe"
-[Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:USERPROFILE\bin", "User")
+irm https://raw.githubusercontent.com/jbrocksfellas/envslot/main/scripts/install.ps1 | iex
+```
+
+This installs to `%LOCALAPPDATA%\Programs\envslot` and adds it to your `PATH`. With Scoop instead:
+
+```powershell
+scoop bucket add envslot https://github.com/jbrocksfellas/scoop-bucket
+scoop install envslot
+```
+
+</TabItem>
+<TabItem label="npm">
+
+On any of the above, if you already have Node.js 18 or later:
+
+```sh
+npm i -g envslot   # or run it once with: npx envslot
 ```
 
 </TabItem>
 </Tabs>
+
+The install scripts check the download against the release's `checksums.txt`. Set `ENVSLOT_VERSION=v0.2.0` to pick a version, or `ENVSLOT_INSTALL_DIR` to pick where it goes. You can also download an archive from the [releases page](https://github.com/jbrocksfellas/envslot/releases) and put the `envslot` binary anywhere on your `PATH`, since it has no runtime dependencies.
+
+### Building from source
+
+With Go 1.26 or later, from the root of the repository:
+
+```sh
+make cli       # dist/envslot for this machine
+make cli-all   # Linux, macOS and Windows, amd64 and arm64, into dist/
+```
 
 You can check that it works by running `envslot --version`.
 
